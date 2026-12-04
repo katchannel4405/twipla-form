@@ -1,8 +1,8 @@
 // オフライン対応：アイコン等を変えたときは V の数字を上げる
-const V='uketsuke-v2';
+const V='uketsuke-v3';
 const CORE=['./','./manifest.json','./icon-180.png','./icon-512.png'];
 // 保存してよい外部ファイル（フォントとFirebaseの本体）。Firestoreの通信そのものは保存しない
-const OK_HOSTS=['fonts.googleapis.com','fonts.gstatic.com'];
+const OK_HOSTS=['fonts.googleapis.com','fonts.gstatic.com','cdn.jsdelivr.net'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(V).then(c=>c.addAll(CORE)));self.skipWaiting()});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==V).map(k=>caches.delete(k)))).then(()=>self.clients.claim()))});
 self.addEventListener('fetch',e=>{const req=e.request;if(req.method!=='GET')return;const u=new URL(req.url);

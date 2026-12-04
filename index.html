@@ -134,6 +134,9 @@ const isSat=(e=ev())=>!!(e&&e.shared&&e.parentDevice&&e.parentDevice!==S.dev);
 const fmtCode=c=>String(c||'').slice(0,4)+'-'+String(c||'').slice(4);
 async function hashPin(pin,salt){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(salt+':'+pin));return[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}
 const genCode=()=>{const A='ABCDEFGHJKLMNPQRSTUVWXYZ23456789',r=crypto.getRandomValues(new Uint8Array(8));return[...r].map(x=>A[x%32]).join('')};
+const QRGEN='https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js',JSQR='https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js';
+const JSP={};const loadJS=u=>JSP[u]||(JSP[u]=new Promise((ok,ng)=>{const t=document.createElement('script');t.src=u;t.onload=ok;t.onerror=()=>{delete JSP[u];ng(new Error('load'))};document.head.appendChild(t)}));
+let camStop=null;
 let fbP=null;
 function FB(){if(fbP)return fbP;fbP=(async()=>{
   const[A,AU,F]=await Promise.all([import(FBU+'firebase-app.js'),import(FBU+'firebase-auth.js'),import(FBU+'firebase-firestore.js')]);
@@ -209,7 +212,7 @@ async function pinOk(v){const e=ev();if(e.shared&&e.pinHash)return(await hashPin
 
 const app=document.getElementById('app'),hd=document.getElementById('hd'),modeBtn=document.getElementById('modeBtn');
 let listQ='',view='home',sel=null,timer=null,tab='stat',delArm=null,doneInfo=null;
-const go=v=>{view=v;clearTimeout(timer);render()};
+const go=v=>{if(camStop)camStop();view=v;clearTimeout(timer);render()};
 const mask=x=>{x=String(x||'');if(!x)return'';return'@'+(ev().maskId?x.slice(0,2)+'****':x)};
 const fill=(t,o)=>String(t||'').replace(/\{名前\}/g,o.name).replace(/\{参加費\}/g,yen(o.fee)).replace(/\{ID\}/g,o.xid?'@'+o.xid:'').replace(/\{入場番号\}/g,o.no);
 
@@ -266,10 +269,24 @@ function pin(){
   document.getElementById('pn').focus();
   document.getElementById('f').onsubmit=async x=>{x.preventDefault();if(await pinOk(document.getElementById('pn').value))go('admin');else document.getElementById('er').textContent='暗証番号が違います'}}
 function join(){
-  app.innerHTML=`<button class="back" data-go="pin">← 戻る</button><p class="big">サテライトとして参加</p><p class="muted">親機の管理画面「共有」タブに表示されている8桁のコードを入力してください</p>
+  app.innerHTML=`<button class="back" data-go="pin">← 戻る</button><p class="big">サテライトとして参加</p><p class="muted">親機の管理画面「共有」タブに表示されているQRコードを読み取るか、8桁のコードを入力してください</p>
+  <div class="row" style="margin-top:12px"><button class="pri" id="scan" type="button">カメラでQRコードを読み取る</button></div>
+  <div id="cam" hidden style="margin-top:14px;max-width:420px"><video id="vid" playsinline muted autoplay style="width:100%;border-radius:16px;background:#000"></video></div>
+  <p class="muted" style="margin-top:18px">またはコードを入力：</p>
   <form id="f" style="max-width:420px"><input id="jc" class="sbox" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD-2345" aria-label="共有コード"><p class="muted" id="er"></p><div class="row"><button class="pri">参加する</button></div></form>`;
-  const er=document.getElementById('er');
-  document.getElementById('f').onsubmit=async x=>{x.preventDefault();const code=document.getElementById('jc').value.toUpperCase().replace(/[^A-Z0-9]/g,'');
+  const er=document.getElementById('er'),fm=document.getElementById('f'),cam=document.getElementById('cam'),vid=document.getElementById('vid');
+  document.getElementById('scan').onclick=async()=>{if(camStop)return;er.textContent='カメラを起動しています…';
+    try{await loadJS(JSQR);const st=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'},audio:false});
+      vid.srcObject=st;cam.hidden=false;await vid.play().catch(()=>{});er.textContent='親機に表示されたQRコードを映してください';
+      const cv=document.createElement('canvas'),cx=cv.getContext('2d',{willReadFrequently:true});let on=true;
+      camStop=()=>{on=false;st.getTracks().forEach(t=>t.stop());camStop=null;cam.hidden=true};
+      const tick=()=>{if(!on)return;if(vid.readyState>=2&&vid.videoWidth){const k=Math.min(1,640/Math.max(vid.videoWidth,vid.videoHeight));cv.width=vid.videoWidth*k|0;cv.height=vid.videoHeight*k|0;
+        cx.drawImage(vid,0,0,cv.width,cv.height);const r=window.jsQR(cx.getImageData(0,0,cv.width,cv.height).data,cv.width,cv.height,{inversionAttempts:'dontInvert'});
+        const m=r&&String(r.data).toUpperCase().match(/^(?:UKETSUKE:)?([A-Z0-9]{8})$/);
+        if(m){camStop();document.getElementById('jc').value=fmtCode(m[1]);fm.dispatchEvent(new Event('submit',{cancelable:true}));return}}
+        requestAnimationFrame(tick)};tick()}
+    catch(err){if(camStop)camStop();er.textContent='カメラを使えませんでした。下にコードを入力してください（'+(err.name||err.message)+'）'}};
+  fm.onsubmit=async x=>{x.preventDefault();const code=document.getElementById('jc').value.toUpperCase().replace(/[^A-Z0-9]/g,'');
     if(code.length!==8){er.textContent='8桁のコードを入力してください';return}
     if(!navigator.onLine){er.textContent='インターネットにつながった状態で参加してください';return}
     er.textContent='接続しています…';
@@ -366,13 +383,14 @@ function share(el,e){
     return}
   const now=Date.now(),devs=(e.devices||[]).slice().sort((a,b)=>(b.id===e.parentDevice)-(a.id===e.parentDevice)||(b.lastSeen||0)-(a.lastSeen||0));
   const cnt=id=>Object.values(e.ck||{}).filter(c=>c.dev===id).length+e.walkins.filter(w=>w.dev===id).length;
-  el.innerHTML=`<p class="muted">サテライトにする端末で「管理」を押し、暗証番号の画面にある「サテライトとして参加させる」からこのコードを入力します</p>
-  <div class="ticket" style="margin-top:8px"><p class="muted" style="margin:0">共有コード</p><div class="code">${esc(fmtCode(e.shared.code))}</div></div>
+  el.innerHTML=`<p class="muted">サテライトにする端末で「管理」を押し、暗証番号の画面にある「サテライトとして参加させる」から、このQRコードを読み取るかコードを入力します</p>
+  <div class="ticket" style="margin-top:8px;display:flex;flex-wrap:wrap;gap:20px;align-items:center"><div id="qr" style="background:#fff;padding:10px;border-radius:12px;line-height:0;width:200px;max-width:100%"></div><div><p class="muted" style="margin:0">共有コード</p><div class="code">${esc(fmtCode(e.shared.code))}</div></div></div>
   <h2>つながっている端末</h2>${devs.length?`<table class="stack"><thead><tr><th>端末</th><th>役割</th><th>状態</th><th>受付数</th><th></th></tr></thead><tbody>${devs.map(d=>`<tr><td>${esc(devName(d.id))}</td><td>${d.id===e.parentDevice?'親機':'サテライト'}</td><td>${d.kicked?'解除済み':(now-(d.lastSeen||0)<300000?'オンライン':'最終 '+(d.lastSeen?hm(d.lastSeen):'—'))}</td><td class="r">${cnt(d.id)}件</td><td>${d.id===S.dev||d.kicked?'':`<button data-kick="${esc(d.id)}">${delArm==='k'+d.id?'本当に解除':'解除'}</button>`}</td></tr>`).join('')}</tbody></table>`:'<p class="muted">読み込み中…</p>'}
   <p class="muted">受付数は、重複分を除いて先に受付した端末に数えています。サテライトの画面上部を3秒長押しすると、暗証番号で親機に切り替えられます。</p>
   <h2>共有の終了</h2><p class="muted">全サテライトの共有を解除し、クラウド上の参加者情報と受付記録を削除します。この端末と各サテライトには、それまでの記録が残ります。</p>
   <div class="row"><button id="se">${delArm==='end'?'もう一度押すと共有を終了':'共有を終了してクラウドから削除'}</button></div><p class="muted" id="sm"></p>`;
-  const sm=document.getElementById('sm');
+  const sm=document.getElementById('sm'),qrEl=document.getElementById('qr'),code=e.shared.code;
+  loadJS(QRGEN).then(()=>{if(!/^[A-Z0-9]{8}$/.test(code))return;const q=window.qrcode(0,'M');q.addData('UKETSUKE:'+code);q.make();qrEl.innerHTML=q.createSvgTag(6,2);const sv=qrEl.querySelector('svg');if(sv){sv.style.width='100%';sv.style.height='auto'}}).catch(()=>{qrEl.style.cssText='';qrEl.innerHTML='<p class="muted">QRコードを表示できません（コード入力で参加できます）</p>'});
   document.getElementById('se').onclick=async x=>{if(delArm!=='end'){delArm='end';render();return}delArm=null;
     if(!navigator.onLine){sm.textContent='インターネットにつながった状態で押してください';return}
     x.target.disabled=true;sm.textContent='終了しています…（数秒かかります）';
