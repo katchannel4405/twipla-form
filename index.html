@@ -265,7 +265,7 @@ function walkinConfirm(){if(isSat()){view='search';return search()}
 function pin(){
   app.innerHTML=`<p class="big">管理画面</p><p class="muted">スタッフ用の暗証番号を入力してください（初期値 0000）</p>
   <form id="f" style="max-width:320px"><input id="pn" type="password" inputmode="numeric" class="sbox" autocomplete="off" aria-label="暗証番号"><p class="muted" id="er"></p><div class="row"><button class="pri">開く</button></div></form>
-  ${ev().shared?'':'<p class="note"><button class="back" data-go="join">この端末をサテライトとして参加させる（共有コードを入力）→</button></p>'}`;
+  ${ev().shared?'':'<div class="row" style="margin-top:28px"><button data-go="join" style="flex:0 1 auto">この端末をサテライトにする（QRコード／共有コード）</button></div>'}`;
   document.getElementById('pn').focus();
   document.getElementById('f').onsubmit=async x=>{x.preventDefault();if(await pinOk(document.getElementById('pn').value))go('admin');else document.getElementById('er').textContent='暗証番号が違います'}}
 function join(){
@@ -357,14 +357,14 @@ function set(el,e){
   <fieldset><label class="t" for="f_mx">候補の最大表示数</label><select id="f_mx" data-k="maxShow"><option>3</option><option>5</option><option>8</option></select></fieldset>
   <fieldset><label class="t" for="f_rt">完了画面から自動で戻る</label><select id="f_rt" data-k="returnSec"><option value="5">5秒後</option><option value="8">8秒後</option><option value="15">15秒後</option><option value="0">戻らない</option></select></fieldset></div>
   <fieldset><label class="sw"><input type="checkbox" data-k="maskId" id="f_mk">候補に出すXのIDを一部伏せる（@ta****）</label></fieldset>
-  <h2>スタッフ用</h2><div class="grid2"><fieldset><label class="t" for="f_pin">管理画面の暗証番号</label><input id="f_pin" inputmode="numeric" value="${esc(S.pin)}"><p class="muted" id="pinNote">${e.shared?'共有中は6桁以上が必要です。変更はすべての端末に反映されます':'複数端末で共有するには6桁以上が必要です'}</p></fieldset></div>
+  <h2>スタッフ用</h2><div class="grid2"><fieldset><label class="t" for="f_pin">管理画面の暗証番号</label><input id="f_pin" inputmode="numeric" value="${esc(S.pin)}"><p class="muted" id="pinNote">${e.shared?'共有中は4桁以上（0000以外）が必要です。変更はすべての端末に反映されます':'複数端末で共有するには4桁以上（0000以外）が必要です'}</p></fieldset></div>
   <div class="row"><button class="pri" id="fs">全画面で受付を始める</button></div>`;
   el.querySelectorAll('[data-k]').forEach(i=>{const k=i.dataset.k;
     if(i.type==='checkbox')i.checked=!!e[k];else i.value=e[k]??'';
     i.addEventListener(i.tagName==='SELECT'||i.type==='checkbox'?'change':'input',()=>{
       e[k]=i.type==='checkbox'?i.checked:(['fee','walkinFee','fixedPer','fixedTotal','minChars','maxShow','returnSec'].includes(k)?Number(i.value):i.value);save();remote(e,'settings');
       if(k==='name'||k==='date')hd.innerHTML=esc(e.name)+'<small>'+esc(e.date||'')+'</small>'})});
-  document.getElementById('f_pin').oninput=x=>{const v=x.target.value,pn=document.getElementById('pinNote');if(!v)return;if(e.shared&&v.length<6){pn.textContent='6桁以上にしてください（まだ変更されていません）';return}S.pin=v;save();if(e.shared){remote(e,'pin',v);pn.textContent='変更しました。すべての端末に反映されます'}};
+  document.getElementById('f_pin').oninput=x=>{const v=x.target.value,pn=document.getElementById('pinNote');if(!v)return;if(e.shared&&(v.length<4||v==='0000')){pn.textContent='4桁以上（0000以外）にしてください（まだ変更されていません）';return}S.pin=v;save();if(e.shared){remote(e,'pin',v);pn.textContent='変更しました。すべての端末に反映されます'}};
   document.getElementById('es').onchange=x=>{S.cur=x.target.value;save();render()};
   document.getElementById('en').onclick=()=>{const n=newEvent('新しいイベント');S.events.push(n);S.cur=n.id;save();render()};
   document.getElementById('ed').onclick=x=>{if(e.shared){x.target.textContent='共有中は削除できません';return}if(delArm!=='ev'){delArm='ev';render();return}delArm=null;
@@ -372,10 +372,10 @@ function set(el,e){
   document.getElementById('fs').onclick=()=>{try{document.documentElement.requestFullscreen?.().catch(()=>{})}catch(_){}go('home')}}
 
 function share(el,e){
-  if(!e.shared){const short=String(S.pin).length<6;
+  if(!e.shared){const short=String(S.pin).length<4||S.pin==='0000';
     el.innerHTML=`<h2 style="margin-top:0">複数端末で受付する</h2><p>このイベントをクラウドで共有し、他の端末（サテライト）でも受付できるようにします。サテライトでは名前検索だけが使え、管理画面と当日受付は表示されません。</p>
-    <ul class="muted"><li>インターネットにつながっている必要があります</li><li>暗証番号は6桁以上が必要です（イベント設定のいちばん下で変更）</li><li>参加者の名前とXのIDがクラウドに保存されます。共有を終了すると削除されます</li></ul>
-    <p class="muted" id="sm">${short?'今の暗証番号は'+String(S.pin).length+'桁です。先に6桁以上に変更してください。':''}</p><div class="row"><button class="pri" id="ss" ${short?'disabled':''}>共有を開始する</button></div>`;
+    <ul class="muted"><li>インターネットにつながっている必要があります</li><li>暗証番号は4桁以上で、初期値の0000以外にしてください（イベント設定のいちばん下で変更）</li><li>参加者の名前とXのIDがクラウドに保存されます。共有を終了すると削除されます</li></ul>
+    <p class="muted" id="sm">${short?'暗証番号が初期値の0000か4桁未満です。先に変更してください。':''}</p><div class="row"><button class="pri" id="ss" ${short?'disabled':''}>共有を開始する</button></div>`;
     const sm=document.getElementById('sm');
     document.getElementById('ss').onclick=async x=>{if(!navigator.onLine){sm.textContent='インターネットにつながった状態で開始してください';return}
       x.target.disabled=true;sm.textContent='共有を開始しています…';
