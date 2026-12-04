@@ -35,6 +35,9 @@ input,select,textarea{font-size:16px;border:2px solid var(--line);border-radius:
 <body>
 <style>
 header{display:flex;align-items:center;gap:12px;padding:max(12px,env(safe-area-inset-top)) max(4vw,16px,env(safe-area-inset-right)) 12px max(4vw,16px,env(safe-area-inset-left));border-bottom:2px dashed var(--line)}
+header{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.code{font-size:clamp(34px,7vw,56px);font-weight:800;letter-spacing:.06em;white-space:nowrap}
+button:disabled{opacity:.45;cursor:not-allowed}
 header h1{font-size:17px;margin:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 header h1 small{color:var(--sub);font-weight:500;margin-inline-start:8px}
 .stub{width:14px;height:28px;border-radius:0 14px 14px 0;background:var(--acc);margin-inline-start:-16px}
@@ -120,24 +123,107 @@ if(!S||!S.events||!S.events.length)S=seed();
 S.events.forEach(e=>{if(e.walkinMsg==='{名前} さん、ようこそ！\n当日受付が完了しました。\nお客様の参加費は {参加費}円 です。')e.walkinMsg='ようこそ！\n当日受付が完了しました。\nお客様の参加費は {参加費}円 です。'});
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(_){}};
 const ev=()=>S.events.find(e=>e.id===S.cur)||S.events[0];
+if(!S.dev){S.dev=uid()+uid();save()}
+const devName=id=>id===S.dev?'この端末':'端末 '+String(id).slice(0,4).toUpperCase();
+const CFG={apiKey:"AIzaSyAuLV1ICRwDGGVF525TQduhMQ4tLJdfUD4",authDomain:"twipla-form.firebaseapp.com",projectId:"twipla-form",storageBucket:"twipla-form.firebasestorage.app",messagingSenderId:"874926015188",appId:"1:874926015188:web:cc91e97d6e623320567141"};
+const FBU='https://www.gstatic.com/firebasejs/10.14.1/';
+const SET_KEYS=['name','date','fee','walkinFee','fixedPer','fixedTotal','showWalkin','msg','walkinMsg','minChars','maxShow','maskId','returnSec','twiplaUrl'];
+const pick=e=>Object.fromEntries(SET_KEYS.map(k=>[k,e[k]??null]));
+const applySet=(e,st)=>{if(st)for(const k of SET_KEYS)if(k in st&&st[k]!==null)e[k]=st[k]};
+const isSat=(e=ev())=>!!(e&&e.shared&&e.parentDevice&&e.parentDevice!==S.dev);
+const fmtCode=c=>String(c||'').slice(0,4)+'-'+String(c||'').slice(4);
+async function hashPin(pin,salt){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(salt+':'+pin));return[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}
+const genCode=()=>{const A='ABCDEFGHJKLMNPQRSTUVWXYZ23456789',r=crypto.getRandomValues(new Uint8Array(8));return[...r].map(x=>A[x%32]).join('')};
+let fbP=null;
+function FB(){if(fbP)return fbP;fbP=(async()=>{
+  const[A,AU,F]=await Promise.all([import(FBU+'firebase-app.js'),import(FBU+'firebase-auth.js'),import(FBU+'firebase-firestore.js')]);
+  const fapp=A.initializeApp(CFG),auth=AU.getAuth(fapp);let db;
+  try{db=F.initializeFirestore(fapp,{localCache:F.persistentLocalCache({tabManager:F.persistentSingleTabManager()})})}catch(_){db=F.getFirestore(fapp)}
+  await new Promise(r=>{const u=AU.onAuthStateChanged(auth,()=>{u();r()})});
+  if(!auth.currentUser)await AU.signInAnonymously(auth);
+  return{F,db}})();fbP.catch(()=>{fbP=null});return fbP}
+const LS={};
+let curUpd=null,listUpd=null,setTimer=null;
+function refresh(e,kind){save();if(e.id!==S.cur)return;
+  hd.innerHTML=esc(e.name)+'<small>'+esc(e.date||'')+'</small>';modeBtn.style.visibility=isSat()?'hidden':'';
+  if(view==='search'){if(kind!=='settings'&&curUpd)curUpd()}
+  else if(view==='home')render();
+  else if(view==='admin'&&(tab==='stat'||tab==='share'))render();
+  else if(view==='admin'&&tab==='list'&&listUpd&&kind!=='settings')listUpd()}
+function applyCk(e){e.people.forEach(p=>{const c=e.ck&&e.ck[p.id];p.inAt=c?c.at:null;p.dev=c?c.dev:null})}
+async function attach(e){if(!e.shared||LS[e.id])return;LS[e.id]=[];
+  try{const{F,db}=await FB();if(!e.shared){delete LS[e.id];return}
+    const base=F.doc(db,'events',e.shared.eid),col=n=>F.collection(base,n),U=LS[e.id];
+    U.push(F.onSnapshot(base,sn=>{if(!e.shared)return;
+      if(!sn.exists()){if(!sn.metadata.fromCache)leaveShared(e,'end');return}
+      const d=sn.data();if(d.active===false){leaveShared(e,'end');return}
+      const was=isSat(e);applySet(e,d.settings);e.pinHash=d.pinHash;e.pinSalt=d.pinSalt;e.parentDevice=d.parentDevice;
+      if(e.id===S.cur&&was!==isSat(e)){save();delArm=null;go('home');return}
+      refresh(e,'settings')}));
+    U.push(F.onSnapshot(col('people'),qs=>{e.people=qs.docs.map(d=>{const x=d.data();return{id:d.id,name:x.name||'',xid:x.xid||'',yomi:x.yomi||'',fee:x.fee??null,inAt:null}});applyCk(e);refresh(e,'people')}));
+    U.push(F.onSnapshot(col('checkins'),qs=>{const ck={};qs.forEach(d=>{const x=d.data(),c=ck[x.pid]||(ck[x.pid]={at:Infinity,dev:'',ids:[]});c.ids.push(d.id);if(x.at<c.at){c.at=x.at;c.dev=x.dev}});e.ck=ck;applyCk(e);refresh(e,'ck')}));
+    U.push(F.onSnapshot(col('walkins'),qs=>{e.walkins=qs.docs.map(d=>({id:d.id,name:'',xid:'',...d.data()})).sort((a,b)=>a.at-b.at);refresh(e,'walkins')}));
+    U.push(F.onSnapshot(col('devices'),qs=>{e.devices=qs.docs.map(d=>({id:d.id,...d.data()}));const me=e.devices.find(x=>x.id===S.dev);if(me&&me.kicked&&isSat(e)){leaveShared(e,'kick');return}refresh(e,'devices')}));
+    const hb=()=>F.setDoc(F.doc(base,'devices',S.dev),{lastSeen:Date.now()},{merge:true}).catch(()=>{});hb();const t=setInterval(hb,120000);U.push(()=>clearInterval(t));
+  }catch(err){console.warn(err);const U=LS[e.id]||[];U.forEach(u=>u());delete LS[e.id]}}
+function detach(e){(LS[e.id]||[]).forEach(u=>{try{u()}catch(_){}});delete LS[e.id]}
+function leaveShared(e,why){detach(e);e.shared=null;e.parentDevice=null;e.devices=[];e.ck=null;
+  e.name=(e.name||'イベント')+(why==='kick'?'（解除済み）':'（共有終了）');save();if(e.id===S.cur){delArm=null;go('home')}}
+function doCheckin(e,p){p.inAt=Date.now();p.no=++e.seq;save();remote(e,'checkin',p)}
+function remote(e,op,a){if(!e.shared)return;const eid=e.shared.eid;
+  const ckIds=pid=>((e.ck&&e.ck[pid]&&e.ck[pid].ids)||[]).concat(pid+'_'+S.dev);
+  const allCk=()=>Object.keys(e.ck||{}).flatMap(ckIds);
+  if(op==='settings'){clearTimeout(setTimer);setTimer=setTimeout(()=>remote(e,'settingsNow'),500);return}
+  const pre=op==='undo'||op==='delPerson'?ckIds(a):op==='clearPeople'||op==='reset'?allCk():[],wk=op==='reset'?e.walkins.map(w=>w.id):[];
+  FB().then(async({F,db})=>{const base=F.doc(db,'events',eid),D=(n,id)=>F.doc(base,n,id),no=()=>{};
+    const many=(items,fn)=>{for(let i=0;i<items.length;i+=400){const b=F.writeBatch(db);items.slice(i,i+400).forEach(x=>fn(b,x));b.commit().catch(no)}};
+    if(op==='settingsNow')F.updateDoc(base,{settings:pick(e)}).catch(no);
+    else if(op==='checkin')F.setDoc(D('checkins',a.id+'_'+S.dev),{pid:a.id,at:a.inAt,dev:S.dev}).catch(no);
+    else if(op==='undo')many(pre,(b,id)=>b.delete(D('checkins',id)));
+    else if(op==='walkin')F.setDoc(D('walkins',a.id),{at:a.at,dev:S.dev,no:a.no}).catch(no);
+    else if(op==='delWalkin')F.deleteDoc(D('walkins',a)).catch(no);
+    else if(op==='delPerson'){many(pre,(b,id)=>b.delete(D('checkins',id)));F.deleteDoc(D('people',a)).catch(no)}
+    else if(op==='people')many(e.people,(b,x)=>b.set(D('people',x.id),{name:x.name,xid:x.xid||'',yomi:x.yomi||'',fee:x.fee??null}));
+    else if(op==='clearPeople'){many(pre,(b,id)=>b.delete(D('checkins',id)));many(a,(b,id)=>b.delete(D('people',id)))}
+    else if(op==='reset'){many(pre,(b,id)=>b.delete(D('checkins',id)));many(wk,(b,id)=>b.delete(D('walkins',id)))}
+    else if(op==='pin'){const salt=uid()+uid();F.updateDoc(base,{pinSalt:salt,pinHash:await hashPin(a,salt)}).catch(no)}
+    else if(op==='kick')F.setDoc(D('devices',a),{kicked:true},{merge:true}).catch(no);
+    else if(op==='promote')F.updateDoc(base,{parentDevice:S.dev,parentAt:Date.now()}).catch(no);
+  }).catch(err=>console.warn(err))}
+async function startShare(e){const{F,db}=await FB();
+  const ref=F.doc(F.collection(db,'events')),eid=ref.id,code=genCode(),salt=uid()+uid();
+  await F.setDoc(F.doc(db,'codes',code),{eid,at:Date.now()});
+  await F.setDoc(ref,{settings:pick(e),pinSalt:salt,pinHash:await hashPin(S.pin,salt),parentDevice:S.dev,active:true,code,createdAt:Date.now()});
+  const ops=[...e.people.map(x=>b=>b.set(F.doc(ref,'people',x.id),{name:x.name,xid:x.xid||'',yomi:x.yomi||'',fee:x.fee??null})),
+    ...e.people.filter(x=>x.inAt).map(x=>b=>b.set(F.doc(ref,'checkins',x.id+'_'+S.dev),{pid:x.id,at:x.inAt,dev:S.dev})),
+    ...e.walkins.map(w=>b=>b.set(F.doc(ref,'walkins',w.id),{at:w.at,dev:w.dev||S.dev,no:w.no||0}))];
+  for(let i=0;i<ops.length;i+=400){const b=F.writeBatch(db);ops.slice(i,i+400).forEach(f=>f(b));await b.commit()}
+  e.shared={eid,code};e.parentDevice=S.dev;save();attach(e)}
+async function endShare(e){const{F,db}=await FB(),sh=e.shared,base=F.doc(db,'events',sh.eid);
+  detach(e);await F.updateDoc(base,{active:false});await new Promise(r=>setTimeout(r,3000));
+  for(const n of['people','checkins','walkins','devices']){const qs=await F.getDocs(F.collection(base,n));
+    for(let i=0;i<qs.docs.length;i+=400){const b=F.writeBatch(db);qs.docs.slice(i,i+400).forEach(d=>b.delete(d.ref));await b.commit()}}
+  await F.deleteDoc(F.doc(db,'codes',sh.code)).catch(()=>{});await F.deleteDoc(base);
+  e.shared=null;e.parentDevice=null;e.devices=[];e.ck=null;save()}
+async function pinOk(v){const e=ev();if(e.shared&&e.pinHash)return(await hashPin(v,e.pinSalt))===e.pinHash;return v===S.pin}
 
 const app=document.getElementById('app'),hd=document.getElementById('hd'),modeBtn=document.getElementById('modeBtn');
-let view='home',sel=null,timer=null,tab='stat',delArm=null,doneInfo=null;
+let listQ='',view='home',sel=null,timer=null,tab='stat',delArm=null,doneInfo=null;
 const go=v=>{view=v;clearTimeout(timer);render()};
 const mask=x=>{x=String(x||'');if(!x)return'';return'@'+(ev().maskId?x.slice(0,2)+'****':x)};
 const fill=(t,o)=>String(t||'').replace(/\{名前\}/g,o.name).replace(/\{参加費\}/g,yen(o.fee)).replace(/\{ID\}/g,o.xid?'@'+o.xid:'').replace(/\{入場番号\}/g,o.no);
 
 function render(){
   const e=ev();hd.innerHTML=esc(e.name)+'<small>'+esc(e.date||'')+'</small>';
-  modeBtn.textContent=view==='admin'||view==='pin'?'受付画面へ':'管理';
-  ({home,search,confirm,done,walkin,walkinConfirm,pin,admin})[view]();
+  modeBtn.textContent=view==='admin'||view==='pin'||view==='join'?'受付画面へ':'管理';modeBtn.style.visibility=isSat()?'hidden':'';
+  ({home,search,confirm,done,walkin,walkinConfirm,pin,admin,join,promote})[view]();
 }
-function home(){const e=ev();
+function home(){const e=ev();if(isSat()){view='search';return search()}
   app.innerHTML=`<p class="big">いらっしゃいませ</p><p class="muted">あてはまる方を選んでください</p>
   <div class="choices"><button class="choice a" data-go="search"><span>ツイプラで参加表明した方</span><b>ツイプラ参加表明済</b></button>
   ${e.showWalkin?`<button class="choice b" data-go="walkinConfirm"><span>事前の参加表明がない方</span><b>当日受付</b></button>`:''}</div>`}
 function search(){const e=ev();
-  app.innerHTML=`<button class="back" data-go="home">← 最初に戻る</button><p class="big">お名前を入力してください</p>
+  app.innerHTML=`${isSat()?'':'<button class="back" data-go="home">← 最初に戻る</button>'}<p class="big">お名前を入力してください</p>
   <p class="muted">ツイプラに登録したお名前・XのIDのどちらでも検索できます</p>
   <input class="sbox" id="q" autocomplete="off" placeholder="例：田中" aria-label="名前を入力"><div class="res" id="res" role="list"></div>
   <p class="note">見つからない場合は、お近くのスタッフにお声がけください。</p>`;
@@ -146,13 +232,13 @@ function search(){const e=ev();
     if(k.length<e.minChars){res.innerHTML='';return}
     const hit=e.people.filter(p=>(p._k||(p._k=norm(p.name)+'|'+norm(p.yomi)+'|'+norm(p.xid))).includes(k)).slice(0,e.maxShow);
     res.innerHTML=hit.length?hit.map(p=>`<button data-pick="${esc(p.id)}" class="${p.inAt?'done':''}">${esc(p.name)}<i>${p.inAt?'受付済':esc(mask(p.xid))}</i></button>`).join(''):'<p class="muted">該当する方が見つかりません</p>'};
-  q.addEventListener('input',upd);q.focus()}
+  curUpd=upd;q.addEventListener('input',upd);q.focus()}
 function confirm(){const p=sel;
   if(p.inAt){app.innerHTML=`<div class="ticket warn"><p class="muted">この方はすでに受付済みです（${hm(p.inAt)}）</p><div class="nm">${esc(p.name)}</div><p class="msg">お手数ですが、スタッフにお声がけください。</p></div><div class="row"><button class="pri" data-go="home">最初に戻る</button></div>`;return}
   app.innerHTML=`<button class="back" data-go="search">← 入力に戻る</button><p class="big">こちらでお間違いないですか？</p>
   <div class="ticket"><div class="nm">${esc(p.name)}</div><p class="muted">${esc(mask(p.xid))}</p></div>
   <div class="row"><button data-go="search">いいえ、選び直す</button><button class="pri" id="ok">はい、入場します</button></div>`;
-  document.getElementById('ok').onclick=()=>{const e=ev();p.inAt=Date.now();p.no=++e.seq;save();
+  document.getElementById('ok').onclick=()=>{const e=ev();doCheckin(e,p);
     doneInfo={text:fill(e.msg,{name:p.name,fee:p.fee??e.fee,xid:p.xid,no:p.no})};go('done')}}
 function done(){const e=ev();
   app.innerHTML=`<div class="ticket"><div class="check"><svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
@@ -168,21 +254,44 @@ function walkin(){
   document.getElementById('wn').focus();
   document.getElementById('f').onsubmit=ev2=>{ev2.preventDefault();const n=document.getElementById('wn').value.trim();if(!n)return;
     sel={name:n,xid:document.getElementById('wx').value.trim().replace(/^@/,'')};go('walkinConfirm')}}
-function walkinConfirm(){
+function walkinConfirm(){if(isSat()){view='search';return search()}
   app.innerHTML=`<button class="back" data-go="home">← 最初に戻る</button><p class="big">当日受付でよろしいですか？</p><div class="ticket" style="border-left-color:var(--acc2)"><div class="nm">当日受付</div><p class="muted">ツイプラで参加表明をしていない方はこちら</p></div>
   <div class="row"><button data-go="home">いいえ、戻る</button><button class="pri" id="ok">はい、受付します</button></div>`;
-  document.getElementById('ok').onclick=()=>{const e=ev();const w={id:uid(),name:'',xid:'',at:Date.now(),no:++e.seq};e.walkins.push(w);save();
+  document.getElementById('ok').onclick=()=>{const e=ev();const w={id:uid(),name:'',xid:'',at:Date.now(),no:++e.seq,dev:S.dev};e.walkins.push(w);save();remote(e,'walkin',w);
     doneInfo={text:fill(e.walkinMsg,{name:w.name,fee:e.walkinFee,xid:w.xid,no:w.no})};go('done')}}
 function pin(){
   app.innerHTML=`<p class="big">管理画面</p><p class="muted">スタッフ用の暗証番号を入力してください（初期値 0000）</p>
-  <form id="f" style="max-width:320px"><input id="pn" type="password" inputmode="numeric" class="sbox" autocomplete="off" aria-label="暗証番号"><p class="muted" id="er"></p><div class="row"><button class="pri">開く</button></div></form>`;
+  <form id="f" style="max-width:320px"><input id="pn" type="password" inputmode="numeric" class="sbox" autocomplete="off" aria-label="暗証番号"><p class="muted" id="er"></p><div class="row"><button class="pri">開く</button></div></form>
+  ${ev().shared?'':'<p class="note"><button class="back" data-go="join">この端末をサテライトとして参加させる（共有コードを入力）→</button></p>'}`;
   document.getElementById('pn').focus();
-  document.getElementById('f').onsubmit=x=>{x.preventDefault();if(document.getElementById('pn').value===S.pin)go('admin');else document.getElementById('er').textContent='暗証番号が違います'}}
+  document.getElementById('f').onsubmit=async x=>{x.preventDefault();if(await pinOk(document.getElementById('pn').value))go('admin');else document.getElementById('er').textContent='暗証番号が違います'}}
+function join(){
+  app.innerHTML=`<button class="back" data-go="pin">← 戻る</button><p class="big">サテライトとして参加</p><p class="muted">親機の管理画面「共有」タブに表示されている8桁のコードを入力してください</p>
+  <form id="f" style="max-width:420px"><input id="jc" class="sbox" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD-2345" aria-label="共有コード"><p class="muted" id="er"></p><div class="row"><button class="pri">参加する</button></div></form>`;
+  const er=document.getElementById('er');
+  document.getElementById('f').onsubmit=async x=>{x.preventDefault();const code=document.getElementById('jc').value.toUpperCase().replace(/[^A-Z0-9]/g,'');
+    if(code.length!==8){er.textContent='8桁のコードを入力してください';return}
+    if(!navigator.onLine){er.textContent='インターネットにつながった状態で参加してください';return}
+    er.textContent='接続しています…';
+    try{const{F,db}=await FB();const c=await F.getDoc(F.doc(db,'codes',code));if(!c.exists()){er.textContent='コードが見つかりません';return}
+      const eid=c.data().eid,d=await F.getDoc(F.doc(db,'events',eid));if(!d.exists()||d.data().active===false){er.textContent='この共有はすでに終了しています';return}
+      let e=S.events.find(z=>z.shared&&z.shared.eid===eid);if(!e){e=newEvent('');e.shared={eid,code};S.events.push(e)}
+      const dd=d.data();applySet(e,dd.settings);e.pinHash=dd.pinHash;e.pinSalt=dd.pinSalt;e.parentDevice=dd.parentDevice;
+      S.cur=e.id;save();await F.setDoc(F.doc(db,'events',eid,'devices',S.dev),{lastSeen:Date.now(),kicked:false},{merge:true});attach(e);go('home')
+    }catch(err){er.textContent='接続できませんでした（'+(err.code||err.message)+'）'}}}
+function promote(){const lk=S.lock||{n:0,until:0},left=lk.until-Date.now();
+  app.innerHTML=`<p class="big">親機に切り替える</p><p class="muted">親機の暗証番号を入力すると、この端末が親機になります</p>
+  <form id="f" style="max-width:360px"><input id="pn" type="password" inputmode="numeric" class="sbox" autocomplete="off" aria-label="暗証番号"><p class="muted" id="er">${left>0?'入力が制限されています。あと'+Math.ceil(left/60000)+'分お待ちください':''}</p><div class="row"><button type="button" data-go="home">戻る</button><button class="pri">親機にする</button></div></form>`;
+  const er=document.getElementById('er');document.getElementById('pn').focus();
+  document.getElementById('f').onsubmit=async x=>{x.preventDefault();const e=ev(),L=S.lock||{n:0,until:0};if(L.until>Date.now())return;
+    const v=document.getElementById('pn').value,ok=!!e.pinHash&&(await hashPin(v,e.pinSalt))===e.pinHash;
+    if(!ok){L.n=(L.n||0)+1;if(L.n>=5){L.until=Date.now()+300000;L.n=0}S.lock=L;save();er.textContent=L.until>Date.now()?'5回間違えたため、5分間入力できません':'暗証番号が違います（あと'+(5-L.n)+'回）';return}
+    S.lock={n:0,until:0};S.pin=v;e.parentDevice=S.dev;save();remote(e,'promote');tab='stat';go('admin')}}
 
-function admin(){const e=ev();
-  const T=[['stat','集計'],['list','参加者一覧'],['set','イベント設定'],['imp','ツイプラ取込']];
+function admin(){const e=ev();if(isSat()){view='search';return search()}
+  const T=[['stat','集計'],['list','参加者一覧'],['set','イベント設定'],['imp','ツイプラ取込'],['share','共有']];
   app.innerHTML=`<div class="tabs" role="tablist">${T.map(([k,l])=>`<button role="tab" aria-selected="${tab===k}" data-tab="${k}">${l}</button>`).join('')}</div><div id="pane"></div>`;
-  ({stat,list,set,imp})[tab](document.getElementById('pane'),e)}
+  ({stat,list,set,imp,share})[tab](document.getElementById('pane'),e)}
 
 function stat(el,e){
   const reg=e.people.length,inR=e.people.filter(p=>p.inAt),w=e.walkins;
@@ -208,14 +317,14 @@ function stat(el,e){
     w.map(x=>['当日受付',x.name||'当日 #'+x.no,x.xid,hm(x.at)].map(v=>'"'+String(v||'').replace(/"/g,'""')+'"').join(','))).join('\n');
   const ta=document.getElementById('csv');ta.value=csv;
   document.getElementById('cp').onclick=x=>{navigator.clipboard.writeText(csv).then(()=>x.target.textContent='コピーしました',()=>{ta.select();x.target.textContent='下の欄を選択しました'})};
-  document.getElementById('rs').onclick=()=>{if(delArm!=='reset'){delArm='reset';render();return}delArm=null;e.people.forEach(p=>{p.inAt=null;p.no=null});e.walkins=[];e.seq=0;save();render()}}
+  document.getElementById('rs').onclick=()=>{if(delArm!=='reset'){delArm='reset';render();return}delArm=null;remote(e,'reset');e.people.forEach(p=>{p.inAt=null;p.no=null});e.walkins=[];e.seq=0;e.ck={};save();render()}}
 
 function list(el,e){
   el.innerHTML=`<input id="lq" placeholder="名前・IDで絞り込み" aria-label="絞り込み"><p class="muted">${e.people.length}人登録。手動での入場処理や取消ができます。</p><div id="lt"></div>`;
-  const lq=document.getElementById('lq'),lt=document.getElementById('lt');
+  const lq=document.getElementById('lq'),lt=document.getElementById('lt');lq.value=listQ;
   const upd=()=>{const k=norm(lq.value);const ps=e.people.filter(p=>!k||(norm(p.name)+norm(p.yomi)+norm(p.xid)).includes(k));
     lt.innerHTML=ps.length?`<table class="stack"><thead><tr><th>名前</th><th>ふりがな</th><th>XのID</th><th>状態</th><th></th></tr></thead><tbody>${ps.map(p=>`<tr><td>${esc(p.name)}</td><td>${esc(p.yomi)}</td><td>${p.xid?'@'+esc(p.xid):''}</td><td>${p.inAt?'入場 '+hm(p.inAt):'未入場'}</td><td>${p.inAt?`<button data-undo="${esc(p.id)}">取消</button>`:`<button data-in="${esc(p.id)}">入場にする</button>`} <button data-pdel="${esc(p.id)}">${delArm==='p'+p.id?'本当に削除':'削除'}</button></td></tr>`).join('')}</tbody></table>`:'<p class="muted">該当なし</p>'};
-  lq.addEventListener('input',upd);upd()}
+  listUpd=upd;lq.addEventListener('input',()=>{listQ=lq.value;upd()});upd()}
 
 function set(el,e){
   el.innerHTML=`<fieldset><legend>イベント</legend><div class="row" style="margin:0"><select id="es" style="flex:1 1 220px">${S.events.map(x=>`<option value="${esc(x.id)}" ${x.id===e.id?'selected':''}>${esc(x.name)}</option>`).join('')}</select><button id="en">＋ 新しいイベント</button><button id="ed">${delArm==='ev'?'もう一度押すと削除':'このイベントを削除'}</button></div></fieldset>
@@ -231,20 +340,43 @@ function set(el,e){
   <fieldset><label class="t" for="f_mx">候補の最大表示数</label><select id="f_mx" data-k="maxShow"><option>3</option><option>5</option><option>8</option></select></fieldset>
   <fieldset><label class="t" for="f_rt">完了画面から自動で戻る</label><select id="f_rt" data-k="returnSec"><option value="5">5秒後</option><option value="8">8秒後</option><option value="15">15秒後</option><option value="0">戻らない</option></select></fieldset></div>
   <fieldset><label class="sw"><input type="checkbox" data-k="maskId" id="f_mk">候補に出すXのIDを一部伏せる（@ta****）</label></fieldset>
-  <h2>スタッフ用</h2><div class="grid2"><fieldset><label class="t" for="f_pin">管理画面の暗証番号</label><input id="f_pin" inputmode="numeric" value="${esc(S.pin)}"></fieldset></div>
+  <h2>スタッフ用</h2><div class="grid2"><fieldset><label class="t" for="f_pin">管理画面の暗証番号</label><input id="f_pin" inputmode="numeric" value="${esc(S.pin)}"><p class="muted" id="pinNote">${e.shared?'共有中は6桁以上が必要です。変更はすべての端末に反映されます':'複数端末で共有するには6桁以上が必要です'}</p></fieldset></div>
   <div class="row"><button class="pri" id="fs">全画面で受付を始める</button></div>`;
   el.querySelectorAll('[data-k]').forEach(i=>{const k=i.dataset.k;
     if(i.type==='checkbox')i.checked=!!e[k];else i.value=e[k]??'';
     i.addEventListener(i.tagName==='SELECT'||i.type==='checkbox'?'change':'input',()=>{
-      e[k]=i.type==='checkbox'?i.checked:(['fee','walkinFee','fixedPer','fixedTotal','minChars','maxShow','returnSec'].includes(k)?Number(i.value):i.value);save();
+      e[k]=i.type==='checkbox'?i.checked:(['fee','walkinFee','fixedPer','fixedTotal','minChars','maxShow','returnSec'].includes(k)?Number(i.value):i.value);save();remote(e,'settings');
       if(k==='name'||k==='date')hd.innerHTML=esc(e.name)+'<small>'+esc(e.date||'')+'</small>'})});
-  document.getElementById('f_pin').oninput=x=>{if(x.target.value){S.pin=x.target.value;save()}};
+  document.getElementById('f_pin').oninput=x=>{const v=x.target.value,pn=document.getElementById('pinNote');if(!v)return;if(e.shared&&v.length<6){pn.textContent='6桁以上にしてください（まだ変更されていません）';return}S.pin=v;save();if(e.shared){remote(e,'pin',v);pn.textContent='変更しました。すべての端末に反映されます'}};
   document.getElementById('es').onchange=x=>{S.cur=x.target.value;save();render()};
   document.getElementById('en').onclick=()=>{const n=newEvent('新しいイベント');S.events.push(n);S.cur=n.id;save();render()};
-  document.getElementById('ed').onclick=()=>{if(delArm!=='ev'){delArm='ev';render();return}delArm=null;
+  document.getElementById('ed').onclick=x=>{if(e.shared){x.target.textContent='共有中は削除できません';return}if(delArm!=='ev'){delArm='ev';render();return}delArm=null;
     S.events=S.events.filter(x=>x.id!==e.id);if(!S.events.length)S.events.push(newEvent('新しいイベント'));S.cur=S.events[0].id;save();render()};
   document.getElementById('fs').onclick=()=>{try{document.documentElement.requestFullscreen?.().catch(()=>{})}catch(_){}go('home')}}
 
+function share(el,e){
+  if(!e.shared){const short=String(S.pin).length<6;
+    el.innerHTML=`<h2 style="margin-top:0">複数端末で受付する</h2><p>このイベントをクラウドで共有し、他の端末（サテライト）でも受付できるようにします。サテライトでは名前検索だけが使え、管理画面と当日受付は表示されません。</p>
+    <ul class="muted"><li>インターネットにつながっている必要があります</li><li>暗証番号は6桁以上が必要です（イベント設定のいちばん下で変更）</li><li>参加者の名前とXのIDがクラウドに保存されます。共有を終了すると削除されます</li></ul>
+    <p class="muted" id="sm">${short?'今の暗証番号は'+String(S.pin).length+'桁です。先に6桁以上に変更してください。':''}</p><div class="row"><button class="pri" id="ss" ${short?'disabled':''}>共有を開始する</button></div>`;
+    const sm=document.getElementById('sm');
+    document.getElementById('ss').onclick=async x=>{if(!navigator.onLine){sm.textContent='インターネットにつながった状態で開始してください';return}
+      x.target.disabled=true;sm.textContent='共有を開始しています…';
+      try{await startShare(e);render()}catch(err){x.target.disabled=false;sm.textContent='開始できませんでした（'+(err.code||err.message)+'）'}};
+    return}
+  const now=Date.now(),devs=(e.devices||[]).slice().sort((a,b)=>(b.id===e.parentDevice)-(a.id===e.parentDevice)||(b.lastSeen||0)-(a.lastSeen||0));
+  const cnt=id=>Object.values(e.ck||{}).filter(c=>c.dev===id).length+e.walkins.filter(w=>w.dev===id).length;
+  el.innerHTML=`<p class="muted">サテライトにする端末で「管理」を押し、暗証番号の画面にある「サテライトとして参加させる」からこのコードを入力します</p>
+  <div class="ticket" style="margin-top:8px"><p class="muted" style="margin:0">共有コード</p><div class="code">${esc(fmtCode(e.shared.code))}</div></div>
+  <h2>つながっている端末</h2>${devs.length?`<table class="stack"><thead><tr><th>端末</th><th>役割</th><th>状態</th><th>受付数</th><th></th></tr></thead><tbody>${devs.map(d=>`<tr><td>${esc(devName(d.id))}</td><td>${d.id===e.parentDevice?'親機':'サテライト'}</td><td>${d.kicked?'解除済み':(now-(d.lastSeen||0)<300000?'オンライン':'最終 '+(d.lastSeen?hm(d.lastSeen):'—'))}</td><td class="r">${cnt(d.id)}件</td><td>${d.id===S.dev||d.kicked?'':`<button data-kick="${esc(d.id)}">${delArm==='k'+d.id?'本当に解除':'解除'}</button>`}</td></tr>`).join('')}</tbody></table>`:'<p class="muted">読み込み中…</p>'}
+  <p class="muted">受付数は、重複分を除いて先に受付した端末に数えています。サテライトの画面上部を3秒長押しすると、暗証番号で親機に切り替えられます。</p>
+  <h2>共有の終了</h2><p class="muted">全サテライトの共有を解除し、クラウド上の参加者情報と受付記録を削除します。この端末と各サテライトには、それまでの記録が残ります。</p>
+  <div class="row"><button id="se">${delArm==='end'?'もう一度押すと共有を終了':'共有を終了してクラウドから削除'}</button></div><p class="muted" id="sm"></p>`;
+  const sm=document.getElementById('sm');
+  document.getElementById('se').onclick=async x=>{if(delArm!=='end'){delArm='end';render();return}delArm=null;
+    if(!navigator.onLine){sm.textContent='インターネットにつながった状態で押してください';return}
+    x.target.disabled=true;sm.textContent='終了しています…（数秒かかります）';
+    try{await endShare(e);render()}catch(err){x.target.disabled=false;sm.textContent='失敗しました（'+(err.code||err.message)+'）。もう一度押してください';attach(e)}}}
 function parse(txt){const out=[];
   const L=txt.split(/\r?\n/).map(s=>s.trim()).filter(Boolean),lone=/^@([A-Za-z0-9_]{1,15})$/;
   if(L.some(s=>lone.test(s))){const seen=new Set();
@@ -271,16 +403,16 @@ function imp(el,e){
   <textarea id="tx" rows="8" placeholder="ここに貼り付け"></textarea>
   <p class="muted">CSVやスプレッドシートからのコピー（名前, XのID, ふりがな, 参加費）にも対応しています。</p>
   <div class="row"><button id="pv">読み取り結果を確認</button></div><div id="pr"></div>`;
-  document.getElementById('tu').onchange=x=>{e.twiplaUrl=x.target.value.trim();save();render()};
+  document.getElementById('tu').onchange=x=>{e.twiplaUrl=x.target.value.trim();save();remote(e,'settings');render()};
   document.getElementById('tx').addEventListener('input',()=>document.getElementById('pv').click());
   document.getElementById('pv').onclick=()=>{const rs=parse(document.getElementById('tx').value);const pr=document.getElementById('pr');
     if(!rs.length){pr.innerHTML='<p class="muted">読み取れる行がありませんでした</p>';return}
     pr.innerHTML=`<h2>${rs.length}人を読み取りました</h2><div class="scroll"><table><thead><tr><th>名前</th><th>XのID</th><th>ふりがな</th><th>参加費</th></tr></thead><tbody>${rs.slice(0,50).map(r=>`<tr><td>${esc(r.name)}</td><td>${r.xid?'@'+esc(r.xid):''}</td><td>${esc(r.yomi)}</td><td class="r">${r.fee!=null?yen(r.fee)+'円':''}</td></tr>`).join('')}</tbody></table></div>${rs.length>50?'<p class="muted">（先頭50人を表示）</p>':''}
     <div class="row"><button class="pri" id="ad">追加する（同じIDは上書き）</button><button id="rp">${delArm==='rp'?'もう一度押すと置き換え':'今の名簿と置き換える'}</button></div>`;
-    const apply=replace=>{if(replace)e.people=[];
+    const apply=replace=>{if(replace){remote(e,'clearPeople',e.people.map(p=>p.id));e.people=[]}
       rs.forEach(r=>{const ex=r.xid&&e.people.find(p=>p.xid&&p.xid.toLowerCase()===r.xid.toLowerCase());
         if(ex){Object.assign(ex,{name:r.name,yomi:r.yomi||ex.yomi,fee:r.fee??ex.fee});delete ex._k}else e.people.push({id:uid(),...r,inAt:null})});
-      save();delArm=null;tab='list';render()};
+      remote(e,'people');save();delArm=null;tab='list';render()};
     document.getElementById('ad').onclick=()=>apply(false);
     document.getElementById('rp').onclick=x=>{if(delArm!=='rp'){delArm='rp';x.target.textContent='もう一度押すと置き換え';return}apply(true)}}}
 
@@ -288,12 +420,18 @@ document.addEventListener('click',x=>{const b=x.target.closest('button');if(!b)r
   if(d.go)go(d.go);
   else if(d.pick){sel=e.people.find(p=>p.id===d.pick);go('confirm')}
   else if(d.tab){tab=d.tab;delArm=null;render()}
-  else if(d.undo){const p=e.people.find(p=>p.id===d.undo);if(p){p.inAt=null;p.no=null;save();render()}}
-  else if(d.in){const p=e.people.find(p=>p.id===d.in);if(p){p.inAt=Date.now();p.no=++e.seq;save();render()}}
-  else if(d.wdel){if(delArm!=='w'+d.wdel){delArm='w'+d.wdel;render();return}e.walkins=e.walkins.filter(w=>w.id!==d.wdel);delArm=null;save();render()}
-  else if(d.pdel){if(delArm!=='p'+d.pdel){delArm='p'+d.pdel;render();return}e.people=e.people.filter(p=>p.id!==d.pdel);delArm=null;save();render()}});
-modeBtn.onclick=()=>{delArm=null;go(view==='admin'||view==='pin'?'home':'pin')};
+  else if(d.undo){const p=e.people.find(p=>p.id===d.undo);if(p){remote(e,'undo',p.id);p.inAt=null;p.no=null;if(e.ck)delete e.ck[p.id];save();render()}}
+  else if(d.in){const p=e.people.find(p=>p.id===d.in);if(p){doCheckin(e,p);render()}}
+  else if(d.wdel){if(delArm!=='w'+d.wdel){delArm='w'+d.wdel;render();return}remote(e,'delWalkin',d.wdel);e.walkins=e.walkins.filter(w=>w.id!==d.wdel);delArm=null;save();render()}
+  else if(d.kick){if(delArm!=='k'+d.kick){delArm='k'+d.kick;render();return}delArm=null;remote(e,'kick',d.kick);render()}
+  else if(d.pdel){if(delArm!=='p'+d.pdel){delArm='p'+d.pdel;render();return}remote(e,'delPerson',d.pdel);e.people=e.people.filter(p=>p.id!==d.pdel);delArm=null;save();render()}});
+modeBtn.onclick=()=>{if(isSat())return;delArm=null;go(view==='admin'||view==='pin'||view==='join'?'home':'pin')};
+{let lp=null;const hdr=document.querySelector('header'),stop=()=>{clearTimeout(lp);lp=null};
+  hdr.addEventListener('pointerdown',()=>{if(!isSat()||view==='promote')return;lp=setTimeout(()=>{lp=null;go('promote')},3000)});
+  ['pointerup','pointerleave','pointercancel'].forEach(t=>hdr.addEventListener(t,stop));hdr.addEventListener('contextmenu',x=>{if(isSat())x.preventDefault()})}
 render();
+S.events.filter(e=>e.shared).forEach(attach);
+addEventListener('online',()=>S.events.filter(e=>e.shared&&!LS[e.id]).forEach(attach));
 try{if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{})}catch(_){}
 }
 </script>
