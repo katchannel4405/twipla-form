@@ -148,7 +148,7 @@ function FB(){if(fbP)return fbP;fbP=(async()=>{
 const LS={};
 let curUpd=null,listUpd=null,setTimer=null;
 function refresh(e,kind){save();if(e.id!==S.cur)return;
-  hd.innerHTML=esc(e.name)+'<small>'+esc(e.date||'')+'</small>';modeBtn.style.visibility=isSat()?'hidden':'';
+  hd.innerHTML=esc(e.name)+'<small>'+esc(e.date||'')+'</small>';
   if(view==='search'){if(kind!=='settings'&&curUpd)curUpd()}
   else if(view==='home')render();
   else if(view==='admin'&&(tab==='stat'||tab==='share'))render();
@@ -171,7 +171,7 @@ async function attach(e){if(!e.shared||LS[e.id])return;LS[e.id]=[];
   }catch(err){console.warn(err);const U=LS[e.id]||[];U.forEach(u=>u());delete LS[e.id]}}
 function detach(e){(LS[e.id]||[]).forEach(u=>{try{u()}catch(_){}});delete LS[e.id]}
 function leaveShared(e,why){detach(e);e.shared=null;e.parentDevice=null;e.devices=[];e.ck=null;
-  e.name=(e.name||'イベント')+(why==='kick'?'（解除済み）':'（共有終了）');save();if(e.id===S.cur){delArm=null;go('home')}}
+  e.name=(e.name||'イベント')+(why==='kick'?'（解除済み）':why==='self'?'（接続解除）':'（共有終了）');save();if(e.id===S.cur){delArm=null;go('home')}}
 function doCheckin(e,p){p.inAt=Date.now();p.no=++e.seq;save();remote(e,'checkin',p)}
 function remote(e,op,a){if(!e.shared)return;const eid=e.shared.eid;
   const ckIds=pid=>((e.ck&&e.ck[pid]&&e.ck[pid].ids)||[]).concat(pid+'_'+S.dev);
@@ -191,6 +191,7 @@ function remote(e,op,a){if(!e.shared)return;const eid=e.shared.eid;
     else if(op==='reset'){many(pre,(b,id)=>b.delete(D('checkins',id)));many(wk,(b,id)=>b.delete(D('walkins',id)))}
     else if(op==='pin'){const salt=uid()+uid();F.updateDoc(base,{pinSalt:salt,pinHash:await hashPin(a,salt)}).catch(no)}
     else if(op==='kick')F.setDoc(D('devices',a),{kicked:true},{merge:true}).catch(no);
+    else if(op==='leaveSelf')F.deleteDoc(D('devices',S.dev)).catch(no);
     else if(op==='promote')F.updateDoc(base,{parentDevice:S.dev,parentAt:Date.now()}).catch(no);
   }).catch(err=>console.warn(err))}
 async function startShare(e){const{F,db}=await FB();
@@ -218,8 +219,8 @@ const fill=(t,o)=>String(t||'').replace(/\{名前\}/g,o.name).replace(/\{参加�
 
 function render(){
   const e=ev();hd.innerHTML=esc(e.name)+'<small>'+esc(e.date||'')+'</small>';
-  modeBtn.textContent=view==='admin'||view==='pin'||view==='join'?'受付画面へ':'管理';modeBtn.style.visibility=isSat()?'hidden':'';
-  ({home,search,confirm,done,walkin,walkinConfirm,pin,admin,join,promote})[view]();
+  modeBtn.textContent=['admin','pin','join','satmenu','promote'].includes(view)?'受付画面へ':isSat()?'メニュー':'管理';
+  ({home,search,confirm,done,walkin,walkinConfirm,pin,admin,join,promote,satmenu})[view]();
 }
 function home(){const e=ev();if(isSat()){view='search';return search()}
   app.innerHTML=`<p class="big">いらっしゃいませ</p><p class="muted">あてはまる方を選んでください</p>
@@ -296,14 +297,19 @@ function join(){
       const dd=d.data();applySet(e,dd.settings);e.pinHash=dd.pinHash;e.pinSalt=dd.pinSalt;e.parentDevice=dd.parentDevice;
       S.cur=e.id;save();await F.setDoc(F.doc(db,'events',eid,'devices',S.dev),{lastSeen:Date.now(),kicked:false},{merge:true});attach(e);go('home')
     }catch(err){er.textContent='接続できませんでした（'+(err.code||err.message)+'）'}}}
-function promote(){const lk=S.lock||{n:0,until:0},left=lk.until-Date.now();
-  app.innerHTML=`<p class="big">親機に切り替える</p><p class="muted">親機の暗証番号を入力すると、この端末が親機になります</p>
-  <form id="f" style="max-width:360px"><input id="pn" type="password" inputmode="numeric" class="sbox" autocomplete="off" aria-label="暗証番号"><p class="muted" id="er">${left>0?'入力が制限されています。あと'+Math.ceil(left/60000)+'分お待ちください':''}</p><div class="row"><button type="button" data-go="home">戻る</button><button class="pri">親機にする</button></div></form>`;
+let pmode='promote';
+function satmenu(){if(!isSat()){view='home';return home()}
+  app.innerHTML=`<p class="big">メニュー</p><p class="muted">スタッフ用の操作です。どちらも親機の暗証番号が必要です</p>
+  <div class="choices"><button class="choice a" data-pm="promote"><span>この端末で管理画面・当日受付を使う</span><b>親機へ切り替える</b></button><button class="choice b" data-pm="leave"><span>共有をやめて、この端末を単独で使う</span><b>接続を切る</b></button></div>
+  <div class="row"><button data-go="home">受付画面に戻る</button></div>`}
+function promote(){const lk=S.lock||{n:0,until:0},left=lk.until-Date.now(),lv=pmode==='leave';
+  app.innerHTML=`<p class="big">${lv?'接続を切る':'親機に切り替える'}</p><p class="muted">${lv?'親機の暗証番号を入力すると、この端末の共有を解除します。それまでの記録はこの端末に残ります':'親機の暗証番号を入力すると、この端末が親機になります'}</p>
+  <form id="f" style="max-width:360px"><input id="pn" type="password" inputmode="numeric" class="sbox" autocomplete="off" aria-label="暗証番号"><p class="muted" id="er">${left>0?'入力が制限されています。あと'+Math.ceil(left/60000)+'分お待ちください':''}</p><div class="row"><button type="button" data-go="satmenu">戻る</button><button class="pri">${lv?'接続を切る':'親機にする'}</button></div></form>`;
   const er=document.getElementById('er');document.getElementById('pn').focus();
   document.getElementById('f').onsubmit=async x=>{x.preventDefault();const e=ev(),L=S.lock||{n:0,until:0};if(L.until>Date.now())return;
     const v=document.getElementById('pn').value,ok=!!e.pinHash&&(await hashPin(v,e.pinSalt))===e.pinHash;
     if(!ok){L.n=(L.n||0)+1;if(L.n>=5){L.until=Date.now()+300000;L.n=0}S.lock=L;save();er.textContent=L.until>Date.now()?'5回間違えたため、5分間入力できません':'暗証番号が違います（あと'+(5-L.n)+'回）';return}
-    S.lock={n:0,until:0};S.pin=v;e.parentDevice=S.dev;save();remote(e,'promote');tab='stat';go('admin')}}
+    S.lock={n:0,until:0};if(lv){remote(e,'leaveSelf');leaveShared(e,'self');return}S.pin=v;e.parentDevice=S.dev;save();remote(e,'promote');tab='stat';go('admin')}}
 
 function admin(){const e=ev();if(isSat()){view='search';return search()}
   const T=[['stat','集計'],['list','参加者一覧'],['set','イベント設定'],['imp','ツイプラ取込'],['share','共有']];
@@ -386,7 +392,7 @@ function share(el,e){
   el.innerHTML=`<p class="muted">サテライトにする端末で「管理」を押し、暗証番号の画面にある「サテライトとして参加させる」から、このQRコードを読み取るかコードを入力します</p>
   <div class="ticket" style="margin-top:8px;display:flex;flex-wrap:wrap;gap:20px;align-items:center"><div id="qr" style="background:#fff;padding:10px;border-radius:12px;line-height:0;width:200px;max-width:100%"></div><div><p class="muted" style="margin:0">共有コード</p><div class="code">${esc(fmtCode(e.shared.code))}</div></div></div>
   <h2>つながっている端末</h2>${devs.length?`<table class="stack"><thead><tr><th>端末</th><th>役割</th><th>状態</th><th>受付数</th><th></th></tr></thead><tbody>${devs.map(d=>`<tr><td>${esc(devName(d.id))}</td><td>${d.id===e.parentDevice?'親機':'サテライト'}</td><td>${d.kicked?'解除済み':(now-(d.lastSeen||0)<300000?'オンライン':'最終 '+(d.lastSeen?hm(d.lastSeen):'—'))}</td><td class="r">${cnt(d.id)}件</td><td>${d.id===S.dev||d.kicked?'':`<button data-kick="${esc(d.id)}">${delArm==='k'+d.id?'本当に解除':'解除'}</button>`}</td></tr>`).join('')}</tbody></table>`:'<p class="muted">読み込み中…</p>'}
-  <p class="muted">受付数は、重複分を除いて先に受付した端末に数えています。サテライトの画面上部を3秒長押しすると、暗証番号で親機に切り替えられます。</p>
+  <p class="muted">受付数は、重複分を除いて先に受付した端末に数えています。サテライトの右上「メニュー」から、暗証番号で親機への切り替えや接続の解除ができます。</p>
   <h2>共有の終了</h2><p class="muted">全サテライトの共有を解除し、クラウド上の参加者情報と受付記録を削除します。この端末と各サテライトには、それまでの記録が残ります。</p>
   <div class="row"><button id="se">${delArm==='end'?'もう一度押すと共有を終了':'共有を終了してクラウドから削除'}</button></div><p class="muted" id="sm"></p>`;
   const sm=document.getElementById('sm'),qrEl=document.getElementById('qr'),code=e.shared.code;
@@ -436,6 +442,7 @@ function imp(el,e){
 
 document.addEventListener('click',x=>{const b=x.target.closest('button');if(!b)return;const d=b.dataset,e=ev();
   if(d.go)go(d.go);
+  else if(d.pm){pmode=d.pm;go('promote')}
   else if(d.pick){sel=e.people.find(p=>p.id===d.pick);go('confirm')}
   else if(d.tab){tab=d.tab;delArm=null;render()}
   else if(d.undo){const p=e.people.find(p=>p.id===d.undo);if(p){remote(e,'undo',p.id);p.inAt=null;p.no=null;if(e.ck)delete e.ck[p.id];save();render()}}
@@ -443,10 +450,7 @@ document.addEventListener('click',x=>{const b=x.target.closest('button');if(!b)r
   else if(d.wdel){if(delArm!=='w'+d.wdel){delArm='w'+d.wdel;render();return}remote(e,'delWalkin',d.wdel);e.walkins=e.walkins.filter(w=>w.id!==d.wdel);delArm=null;save();render()}
   else if(d.kick){if(delArm!=='k'+d.kick){delArm='k'+d.kick;render();return}delArm=null;remote(e,'kick',d.kick);render()}
   else if(d.pdel){if(delArm!=='p'+d.pdel){delArm='p'+d.pdel;render();return}remote(e,'delPerson',d.pdel);e.people=e.people.filter(p=>p.id!==d.pdel);delArm=null;save();render()}});
-modeBtn.onclick=()=>{if(isSat())return;delArm=null;go(view==='admin'||view==='pin'||view==='join'?'home':'pin')};
-{let lp=null;const hdr=document.querySelector('header'),stop=()=>{clearTimeout(lp);lp=null};
-  hdr.addEventListener('pointerdown',()=>{if(!isSat()||view==='promote')return;lp=setTimeout(()=>{lp=null;go('promote')},3000)});
-  ['pointerup','pointerleave','pointercancel'].forEach(t=>hdr.addEventListener(t,stop));hdr.addEventListener('contextmenu',x=>{if(isSat())x.preventDefault()})}
+modeBtn.onclick=()=>{delArm=null;if(['admin','pin','join','satmenu','promote'].includes(view))return go('home');go(isSat()?'satmenu':'pin')};
 render();
 S.events.filter(e=>e.shared).forEach(attach);
 addEventListener('online',()=>S.events.filter(e=>e.shared&&!LS[e.id]).forEach(attach));
