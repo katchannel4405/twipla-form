@@ -110,7 +110,7 @@ const norm=s=>String(s||'').normalize('NFKC').toLowerCase().replace(/[ァ-ヶ]/g
 function newEvent(name){return{id:uid(),name,date:today(),fee:1000,walkinFee:1500,showWalkin:true,
   msg:'{名前} さん、ようこそ！\n入場処理が完了しました。\nお客様の参加費は {参加費}円 です。',
   walkinMsg:'ようこそ！\n当日受付が完了しました。\nお客様の参加費は {参加費}円 です。',
-  minChars:1,maxShow:5,maskId:true,returnSec:8,seq:0,people:[],walkins:[]}}
+  fixedPer:0,fixedTotal:0,minChars:1,maxShow:5,maskId:true,returnSec:8,seq:0,people:[],walkins:[]}}
 function seed(){const e=newEvent('サンプル交流会（サンプルデータ）');
   const s=[['田中 太郎','tanaka_taro','たなか たろう'],['田中みく🎧','miku_tnk','たなか みく'],['たなかっち@東A-12','tanacchi','たなかっち'],['佐藤 花子','hanako_s','さとう はなこ'],['スズキ','suzuki_dj','すずき'],['高橋ゆい','yui_takahashi','たかはし ゆい'],['伊藤','ito_bms','いとう'],['渡辺 蓮','ren_wtnb','わたなべ れん'],['山本','yamamoto_ongeki','やまもと'],['中村さくら','sakura_nkmr','なかむら さくら'],['小林','kbys_sdvx','こばやし'],['加藤リョウ','ryo_kato','かとう りょう']];
   e.people=s.map(([name,xid,yomi])=>({id:uid(),name,xid,yomi,fee:null,inAt:null}));
@@ -188,6 +188,7 @@ function stat(el,e){
   const reg=e.people.length,inR=e.people.filter(p=>p.inAt),w=e.walkins;
   const rate=reg?Math.round(inR.length/reg*100):0;
   const sales=inR.reduce((a,p)=>a+Number(p.fee??e.fee),0)+w.length*Number(e.walkinFee||0);
+  const heads=inR.length+w.length,fixed=heads*Number(e.fixedPer||0)+Number(e.fixedTotal||0),net=sales-fixed;
   const all=[...inR.map(p=>p.inAt),...w.map(x=>x.at)];
   let bars='<p class="muted">まだ入場記録がありません</p>';
   if(all.length){const step=30*60000,start=Math.floor(Math.min(...all)/step)*step,end=Math.max(...all);
@@ -197,7 +198,7 @@ function stat(el,e){
     bars=`<div class="leg"><span><i style="background:var(--acc)"></i>参加表明済</span><span><i style="background:var(--acc2)"></i>当日受付</span></div><div class="bars">`+
       bins.map(b=>`<div class="bar"><span>${hm(b.t)}〜${hm(b.t+step)}</span><span class="tr"><i style="width:${b.r/mx*100}%;background:var(--acc)"></i><i style="width:${b.w/mx*100}%;background:var(--acc2)"></i></span><span class="n">${b.r}${b.w?'+'+b.w:''}人</span></div>`).join('')+'</div>'}
   const rows=inR.slice().sort((a,b)=>a.inAt-b.inAt);
-  el.innerHTML=`<div class="kpi"><div><b>${inR.length} / ${reg}</b><span>参加表明済のうち入場</span></div><div><b>${rate}%</b><span>入場率</span></div><div><b>${reg-inR.length}</b><span>未入場</span></div><div><b>${w.length}</b><span>当日受付</span></div><div><b>${yen(sales)}円</b><span>参加費の合計（見込み）</span></div></div>
+  el.innerHTML=`<div class="kpi"><div><b>${inR.length} / ${reg}</b><span>参加表明済のうち入場</span></div><div><b>${rate}%</b><span>入場率</span></div><div><b>${reg-inR.length}</b><span>未入場</span></div><div><b>${w.length}</b><span>当日受付</span></div></div><div class="kpi"><div><b>${yen(sales)}円</b><span>参加費の合計（見込み）</span></div><div><b>−${yen(fixed)}円</b><span>固定費用（${heads}人×${yen(e.fixedPer||0)}円${Number(e.fixedTotal)?'＋全体 '+yen(e.fixedTotal)+'円':''}）</span></div><div style="background:var(--acc);color:#fff"><b>${net<0?'−':''}${yen(Math.abs(net))}円</b><span style="color:#fff">固定費用を引いた総額</span></div></div>
   <h2>時間帯別の入場（30分ごと）</h2>${bars}
   <h2>入場した方（参加表明済）</h2>${rows.length?`<table class="stack"><thead><tr><th>入場時刻</th><th>名前</th><th>XのID</th><th></th></tr></thead><tbody>${rows.map(p=>`<tr><td class="r">${hm(p.inAt)}</td><td>${esc(p.name)}</td><td>${p.xid?'@'+esc(p.xid):''}</td><td><button data-undo="${esc(p.id)}">取消</button></td></tr>`).join('')}</tbody></table>`:'<p class="muted">まだいません</p>'}
   <h2>当日受付</h2>${w.length?`<table class="stack"><thead><tr><th>受付時刻</th><th>名前</th><th>XのID</th><th></th></tr></thead><tbody>${w.slice().sort((a,b)=>a.at-b.at).map(x=>`<tr><td class="r">${hm(x.at)}</td><td>${x.name?esc(x.name):'当日 #'+esc(x.no)}</td><td>${x.xid?'@'+esc(x.xid):''}</td><td><button data-wdel="${esc(x.id)}">${delArm==='w'+x.id?'本当に削除':'削除'}</button></td></tr>`).join('')}</tbody></table>`:'<p class="muted">まだいません</p>'}
@@ -220,6 +221,8 @@ function set(el,e){
   el.innerHTML=`<fieldset><legend>イベント</legend><div class="row" style="margin:0"><select id="es" style="flex:1 1 220px">${S.events.map(x=>`<option value="${esc(x.id)}" ${x.id===e.id?'selected':''}>${esc(x.name)}</option>`).join('')}</select><button id="en">＋ 新しいイベント</button><button id="ed">${delArm==='ev'?'もう一度押すと削除':'このイベントを削除'}</button></div></fieldset>
   <div class="grid2"><fieldset><label class="t" for="f_name">イベント名</label><input id="f_name" data-k="name"></fieldset><fieldset><label class="t" for="f_date">開催日</label><input id="f_date" type="date" data-k="date"></fieldset>
   <fieldset><label class="t" for="f_fee">参加費（参加表明済）円</label><input id="f_fee" type="number" inputmode="numeric" data-k="fee"></fieldset><fieldset><label class="t" for="f_wf">参加費（当日受付）円</label><input id="f_wf" type="number" inputmode="numeric" data-k="walkinFee"></fieldset></div>
+  <div class="grid2"><fieldset><label class="t" for="f_fp">固定費用（1人あたり）円</label><input id="f_fp" type="number" inputmode="numeric" data-k="fixedPer"><p class="muted">ドリンク代など。入場した人数分を差し引きます</p></fieldset>
+  <fieldset><label class="t" for="f_ft">固定費用（イベント全体）円</label><input id="f_ft" type="number" inputmode="numeric" data-k="fixedTotal"><p class="muted">会場費など。この金額をそのまま差し引きます</p></fieldset></div>
   <fieldset><label class="sw"><input type="checkbox" data-k="showWalkin" id="f_sw">「当日受付」ボタンを表示する</label></fieldset>
   <fieldset><label class="t" for="f_msg">入場完了メッセージ（参加表明済）</label><textarea id="f_msg" rows="4" data-k="msg"></textarea></fieldset>
   <fieldset><label class="t" for="f_wm">受付完了メッセージ（当日受付）</label><textarea id="f_wm" rows="4" data-k="walkinMsg"></textarea>
@@ -233,7 +236,7 @@ function set(el,e){
   el.querySelectorAll('[data-k]').forEach(i=>{const k=i.dataset.k;
     if(i.type==='checkbox')i.checked=!!e[k];else i.value=e[k]??'';
     i.addEventListener(i.tagName==='SELECT'||i.type==='checkbox'?'change':'input',()=>{
-      e[k]=i.type==='checkbox'?i.checked:(['fee','walkinFee','minChars','maxShow','returnSec'].includes(k)?Number(i.value):i.value);save();
+      e[k]=i.type==='checkbox'?i.checked:(['fee','walkinFee','fixedPer','fixedTotal','minChars','maxShow','returnSec'].includes(k)?Number(i.value):i.value);save();
       if(k==='name'||k==='date')hd.innerHTML=esc(e.name)+'<small>'+esc(e.date||'')+'</small>'})});
   document.getElementById('f_pin').oninput=x=>{if(x.target.value){S.pin=x.target.value;save()}};
   document.getElementById('es').onchange=x=>{S.cur=x.target.value;save();render()};
@@ -291,6 +294,7 @@ document.addEventListener('click',x=>{const b=x.target.closest('button');if(!b)r
   else if(d.pdel){if(delArm!=='p'+d.pdel){delArm='p'+d.pdel;render();return}e.people=e.people.filter(p=>p.id!==d.pdel);delArm=null;save();render()}});
 modeBtn.onclick=()=>{delArm=null;go(view==='admin'||view==='pin'?'home':'pin')};
 render();
+try{if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{})}catch(_){}
 }
 </script>
 </body>
