@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="入場受付">
+<meta name="theme-color" content="#ff3d6e">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="manifest" href="manifest.json">
+<title>イベント入場受付</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;700;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 会場の受付カウンター。迷わせない、大きく、明るく
+   IDEA: 半券を切るチケットもぎり台
+   PICTURE: 受付画面そのもの（巨大な入力欄と候補カード）
+   COLOUR and TYPE: 白地＋インク紺紫＋もぎりピンク、M PLUS Rounded 1c
+   LAYOUT: 1カラム中央、管理画面はタブ */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#16121f);--card:light-dark(#f6f3fb,#221c30);--ink:light-dark(#1b1530,#f3eefc);--sub:light-dark(#625a78,#b3a9c9);--line:light-dark(#e3ddef,#3a3150);--acc:#ff3d6e;--acc2:light-dark(#2b59ff,#7d97ff);--ok:light-dark(#0f8a5f,#4fd39b)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 "M PLUS Rounded 1c","Hiragino Maru Gothic ProN",system-ui,sans-serif;overflow-x:clip}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;border:0;border-radius:14px;min-height:44px;padding:8px 16px;background:var(--card)}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--acc2);outline-offset:2px}
+input,select,textarea{font-size:16px;border:2px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--bg);width:100%}
+.pri{background:var(--acc);color:#fff;font-weight:800}
+.muted{color:var(--sub);font-size:14px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header{display:flex;align-items:center;gap:12px;padding:max(12px,env(safe-area-inset-top)) max(4vw,16px,env(safe-area-inset-right)) 12px max(4vw,16px,env(safe-area-inset-left));border-bottom:2px dashed var(--line)}
+header h1{font-size:17px;margin:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+header h1 small{color:var(--sub);font-weight:500;margin-inline-start:8px}
+.stub{width:14px;height:28px;border-radius:0 14px 14px 0;background:var(--acc);margin-inline-start:-16px}
+main{max-width:860px;margin:0 auto;padding:clamp(20px,4vw,48px) max(4vw,16px) max(64px,env(safe-area-inset-bottom))}
+html{touch-action:manipulation;-webkit-text-size-adjust:100%}body{-webkit-tap-highlight-color:transparent;overscroll-behavior:none}
+</style>
+<header><span class="stub"></span><h1 id="hd">受付</h1><button id="modeBtn">管理</button></header>
+<style>
+.big{font-size:clamp(28px,5vw,44px);line-height:1.1;margin:0 0 8px;text-wrap:balance;font-weight:800}
+.choices{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:18px;margin-top:28px}
+.choice{min-height:200px;border-radius:24px;padding:28px;text-align:start;display:flex;flex-direction:column;justify-content:flex-end;gap:6px;position:relative;overflow:hidden;transition:transform .15s}
+.choice:active{transform:scale(.98)}
+.choice b{font-size:clamp(26px,4vw,34px);line-height:1.15}
+.choice span{font-size:15px;opacity:.85}
+.choice.a{background:var(--acc);color:#fff}
+.choice.b{background:var(--acc2);color:#fff}
+.choice::after{content:"";position:absolute;top:-30px;right:-30px;width:120px;height:120px;border-radius:50%;background:rgba(255,255,255,.16)}
+.sbox{font-size:clamp(24px,4vw,34px);padding:16px 20px;border-width:3px;border-radius:18px;margin-top:20px}
+.sbox:focus{border-color:var(--acc)}
+.res{display:grid;gap:6px;margin-top:12px}
+.res button{display:flex;justify-content:space-between;align-items:center;gap:12px;text-align:start;padding:4px 16px;font-size:18px;line-height:1.3;font-weight:700;border:2px solid var(--line);border-radius:10px;background:var(--bg);min-height:34px}
+.res button i{font-style:normal;font-size:15px;font-weight:500;color:var(--sub);white-space:nowrap}
+.res .done{opacity:.55}
+.back{background:none;color:var(--sub);padding-inline:0;margin-bottom:8px}
+.ticket{border-radius:24px;background:var(--card);padding:clamp(24px,4vw,40px);border-left:10px dashed var(--acc);margin-top:20px}
+.ticket .nm{font-size:clamp(30px,5vw,46px);font-weight:800;line-height:1.15;overflow-wrap:anywhere}
+.row{display:flex;gap:12px;flex-wrap:wrap;margin-top:22px}
+.row>button{flex:1 1 200px;min-height:64px;font-size:20px}
+.msg{white-space:pre-wrap;font-size:clamp(22px,3.4vw,30px);font-weight:700;line-height:1.5;margin-top:12px}
+.check{width:84px;height:84px;border-radius:50%;background:var(--ok);display:grid;place-items:center;animation:pop .35s ease-out}
+@keyframes pop{from{transform:scale(.4);opacity:0}to{transform:none;opacity:1}}
+.warn{border-left-color:#e0a100}
+.note{font-size:14px;color:var(--sub);margin-top:14px}
+</style>
+<main id="app"></main>
+<style>
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:22px}
+.tabs button[aria-selected=true]{background:var(--ink);color:var(--bg)}
+fieldset{border:0;padding:0;margin:0 0 18px;display:grid;gap:6px}
+legend,label.t{font-weight:700;font-size:15px;padding:0}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:14px}
+.sw{display:flex;align-items:center;gap:10px;font-weight:700}
+.sw input{width:24px;height:24px;flex:none}
+.kpi{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:12px;margin-bottom:24px}
+.kpi div{background:var(--card);border-radius:16px;padding:14px 16px}
+.kpi b{display:block;font-size:clamp(26px,4vw,36px);line-height:1.1;white-space:nowrap}
+.kpi span{font-size:13px;color:var(--sub)}
+.bars{display:grid;gap:6px;margin:10px 0 26px}
+.bar{display:grid;grid-template-columns:7.5em minmax(0,1fr) 3.2em;gap:10px;align-items:center;font-size:14px}
+.bar .tr{height:22px;background:var(--card);border-radius:6px;display:flex;overflow:hidden}
+.bar .tr i{display:block;height:100%}
+.bar .n{text-align:right;white-space:nowrap}
+.leg{display:flex;gap:16px;font-size:13px;color:var(--sub)}.leg i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-inline-end:5px;vertical-align:-1px}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{text-align:start;padding:8px 6px;border-bottom:1px solid var(--line)}
+td.r{text-align:right;white-space:nowrap}
+td button{min-height:36px;padding:4px 12px;font-size:14px}
+h2{font-size:20px;margin:26px 0 8px}
+.scroll{overflow-x:auto}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:6.5em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:6em;margin-inline-start:-6.5em;color:var(--sub)}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+<script>
+{
+const KEY='twipla-uketsuke-v1';
+const uid=()=>Math.random().toString(36).slice(2,10);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const yen=n=>Number(n||0).toLocaleString('ja-JP');
+const hm=t=>{const d=new Date(t);return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')};
+const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+const norm=s=>String(s||'').normalize('NFKC').toLowerCase().replace(/[ァ-ヶ]/g,c=>String.fromCharCode(c.charCodeAt(0)-0x60)).replace(/[\s\p{P}\p{S}‍️]/gu,'');
+
+function newEvent(name){return{id:uid(),name,date:today(),fee:1000,walkinFee:1500,showWalkin:true,
+  msg:'{名前} さん、ようこそ！\n入場処理が完了しました。\nお客様の参加費は {参加費}円 です。',
+  walkinMsg:'ようこそ！\n当日受付が完了しました。\nお客様の参加費は {参加費}円 です。',
+  minChars:1,maxShow:5,maskId:true,returnSec:8,seq:0,people:[],walkins:[]}}
+function seed(){const e=newEvent('サンプル交流会（サンプルデータ）');
+  const s=[['田中 太郎','tanaka_taro','たなか たろう'],['田中みく🎧','miku_tnk','たなか みく'],['たなかっち@東A-12','tanacchi','たなかっち'],['佐藤 花子','hanako_s','さとう はなこ'],['スズキ','suzuki_dj','すずき'],['高橋ゆい','yui_takahashi','たかはし ゆい'],['伊藤','ito_bms','いとう'],['渡辺 蓮','ren_wtnb','わたなべ れん'],['山本','yamamoto_ongeki','やまもと'],['中村さくら','sakura_nkmr','なかむら さくら'],['小林','kbys_sdvx','こばやし'],['加藤リョウ','ryo_kato','かとう りょう']];
+  e.people=s.map(([name,xid,yomi])=>({id:uid(),name,xid,yomi,fee:null,inAt:null}));
+  return{events:[e],cur:e.id,pin:'0000'}}
+let S;try{S=JSON.parse(localStorage.getItem(KEY))}catch(_){}
+if(!S||!S.events||!S.events.length)S=seed();
+S.events.forEach(e=>{if(e.walkinMsg==='{名前} さん、ようこそ！\n当日受付が完了しました。\nお客様の参加費は {参加費}円 です。')e.walkinMsg='ようこそ！\n当日受付が完了しました。\nお客様の参加費は {参加費}円 です。'});
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(_){}};
+const ev=()=>S.events.find(e=>e.id===S.cur)||S.events[0];
+
+const app=document.getElementById('app'),hd=document.getElementById('hd'),modeBtn=document.getElementById('modeBtn');
+let view='home',sel=null,timer=null,tab='stat',delArm=null,doneInfo=null;
+const go=v=>{view=v;clearTimeout(timer);render()};
+const mask=x=>{x=String(x||'');if(!x)return'';return'@'+(ev().maskId?x.slice(0,2)+'****':x)};
+const fill=(t,o)=>String(t||'').replace(/\{名前\}/g,o.name).replace(/\{参加費\}/g,yen(o.fee)).replace(/\{ID\}/g,o.xid?'@'+o.xid:'').replace(/\{入場番号\}/g,o.no);
+
+function render(){
+  const e=ev();hd.innerHTML=esc(e.name)+'<small>'+esc(e.date||'')+'</small>';
+  modeBtn.textContent=view==='admin'||view==='pin'?'受付画面へ':'管理';
+  ({home,search,confirm,done,walkin,walkinConfirm,pin,admin})[view]();
+}
+function home(){const e=ev();
+  app.innerHTML=`<p class="big">いらっしゃいませ</p><p class="muted">あてはまる方を選んでください</p>
+  <div class="choices"><button class="choice a" data-go="search"><span>ツイプラで参加表明した方</span><b>ツイプラ参加表明済</b></button>
+  ${e.showWalkin?`<button class="choice b" data-go="walkinConfirm"><span>事前の参加表明がない方</span><b>当日受付</b></button>`:''}</div>`}
+function search(){const e=ev();
+  app.innerHTML=`<button class="back" data-go="home">← 最初に戻る</button><p class="big">お名前を入力してください</p>
+  <p class="muted">ツイプラに登録したお名前・XのIDのどちらでも検索できます</p>
+  <input class="sbox" id="q" autocomplete="off" placeholder="例：田中" aria-label="名前を入力"><div class="res" id="res" role="list"></div>
+  <p class="note">見つからない場合は、お近くのスタッフにお声がけください。</p>`;
+  const q=document.getElementById('q'),res=document.getElementById('res');
+  const upd=()=>{const k=norm(q.value);
+    if(k.length<e.minChars){res.innerHTML='';return}
+    const hit=e.people.filter(p=>(p._k||(p._k=norm(p.name)+'|'+norm(p.yomi)+'|'+norm(p.xid))).includes(k)).slice(0,e.maxShow);
+    res.innerHTML=hit.length?hit.map(p=>`<button data-pick="${esc(p.id)}" class="${p.inAt?'done':''}">${esc(p.name)}<i>${p.inAt?'受付済':esc(mask(p.xid))}</i></button>`).join(''):'<p class="muted">該当する方が見つかりません</p>'};
+  q.addEventListener('input',upd);q.focus()}
+function confirm(){const p=sel;
+  if(p.inAt){app.innerHTML=`<div class="ticket warn"><p class="muted">この方はすでに受付済みです（${hm(p.inAt)}）</p><div class="nm">${esc(p.name)}</div><p class="msg">お手数ですが、スタッフにお声がけください。</p></div><div class="row"><button class="pri" data-go="home">最初に戻る</button></div>`;return}
+  app.innerHTML=`<button class="back" data-go="search">← 入力に戻る</button><p class="big">こちらでお間違いないですか？</p>
+  <div class="ticket"><div class="nm">${esc(p.name)}</div><p class="muted">${esc(mask(p.xid))}</p></div>
+  <div class="row"><button data-go="search">いいえ、選び直す</button><button class="pri" id="ok">はい、入場します</button></div>`;
+  document.getElementById('ok').onclick=()=>{const e=ev();p.inAt=Date.now();p.no=++e.seq;save();
+    doneInfo={text:fill(e.msg,{name:p.name,fee:p.fee??e.fee,xid:p.xid,no:p.no})};go('done')}}
+function done(){const e=ev();
+  app.innerHTML=`<div class="ticket"><div class="check"><svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
+  <p class="msg" id="m"></p></div><div class="row"><button class="pri" data-go="home">OK（最初に戻る）</button></div><p class="note" id="cd"></p>`;
+  document.getElementById('m').textContent=doneInfo.text;
+  let s=Number(e.returnSec)||0;const cd=document.getElementById('cd');
+  const tick=()=>{if(s<=0){if(Number(e.returnSec))go('home');return}cd.textContent=s+'秒後に最初の画面に戻ります';s--;timer=setTimeout(tick,1000)};tick()}
+function walkin(){
+  app.innerHTML=`<button class="back" data-go="home">← 最初に戻る</button><p class="big">当日受付</p><p class="muted">お名前を入力してください</p>
+  <form id="f"><fieldset><label class="t" for="wn">お名前（ニックネーム可）</label><input id="wn" class="sbox" required autocomplete="off"></fieldset>
+  <fieldset><label class="t" for="wx">XのID（任意）</label><input id="wx" autocomplete="off" placeholder="@なしでも可"></fieldset>
+  <div class="row"><button class="pri">次へ</button></div></form>`;
+  document.getElementById('wn').focus();
+  document.getElementById('f').onsubmit=ev2=>{ev2.preventDefault();const n=document.getElementById('wn').value.trim();if(!n)return;
+    sel={name:n,xid:document.getElementById('wx').value.trim().replace(/^@/,'')};go('walkinConfirm')}}
+function walkinConfirm(){
+  app.innerHTML=`<button class="back" data-go="home">← 最初に戻る</button><p class="big">当日受付でよろしいですか？</p><div class="ticket" style="border-left-color:var(--acc2)"><div class="nm">当日受付</div><p class="muted">ツイプラで参加表明をしていない方はこちら</p></div>
+  <div class="row"><button data-go="home">いいえ、戻る</button><button class="pri" id="ok">はい、受付します</button></div>`;
+  document.getElementById('ok').onclick=()=>{const e=ev();const w={id:uid(),name:'',xid:'',at:Date.now(),no:++e.seq};e.walkins.push(w);save();
+    doneInfo={text:fill(e.walkinMsg,{name:w.name,fee:e.walkinFee,xid:w.xid,no:w.no})};go('done')}}
+function pin(){
+  app.innerHTML=`<p class="big">管理画面</p><p class="muted">スタッフ用の暗証番号を入力してください（初期値 0000）</p>
+  <form id="f" style="max-width:320px"><input id="pn" type="password" inputmode="numeric" class="sbox" autocomplete="off" aria-label="暗証番号"><p class="muted" id="er"></p><div class="row"><button class="pri">開く</button></div></form>`;
+  document.getElementById('pn').focus();
+  document.getElementById('f').onsubmit=x=>{x.preventDefault();if(document.getElementById('pn').value===S.pin)go('admin');else document.getElementById('er').textContent='暗証番号が違います'}}
+
+function admin(){const e=ev();
+  const T=[['stat','集計'],['list','参加者一覧'],['set','イベント設定'],['imp','ツイプラ取込']];
+  app.innerHTML=`<div class="tabs" role="tablist">${T.map(([k,l])=>`<button role="tab" aria-selected="${tab===k}" data-tab="${k}">${l}</button>`).join('')}</div><div id="pane"></div>`;
+  ({stat,list,set,imp})[tab](document.getElementById('pane'),e)}
+
+function stat(el,e){
+  const reg=e.people.length,inR=e.people.filter(p=>p.inAt),w=e.walkins;
+  const rate=reg?Math.round(inR.length/reg*100):0;
+  const sales=inR.reduce((a,p)=>a+Number(p.fee??e.fee),0)+w.length*Number(e.walkinFee||0);
+  const all=[...inR.map(p=>p.inAt),...w.map(x=>x.at)];
+  let bars='<p class="muted">まだ入場記録がありません</p>';
+  if(all.length){const step=30*60000,start=Math.floor(Math.min(...all)/step)*step,end=Math.max(...all);
+    const bins=[];for(let t=start;t<=end;t+=step)bins.push({t,r:0,w:0});
+    inR.forEach(p=>bins[Math.floor((p.inAt-start)/step)].r++);w.forEach(x=>bins[Math.floor((x.at-start)/step)].w++);
+    const mx=Math.max(...bins.map(b=>b.r+b.w));
+    bars=`<div class="leg"><span><i style="background:var(--acc)"></i>参加表明済</span><span><i style="background:var(--acc2)"></i>当日受付</span></div><div class="bars">`+
+      bins.map(b=>`<div class="bar"><span>${hm(b.t)}〜${hm(b.t+step)}</span><span class="tr"><i style="width:${b.r/mx*100}%;background:var(--acc)"></i><i style="width:${b.w/mx*100}%;background:var(--acc2)"></i></span><span class="n">${b.r}${b.w?'+'+b.w:''}人</span></div>`).join('')+'</div>'}
+  const rows=inR.slice().sort((a,b)=>a.inAt-b.inAt);
+  el.innerHTML=`<div class="kpi"><div><b>${inR.length} / ${reg}</b><span>参加表明済のうち入場</span></div><div><b>${rate}%</b><span>入場率</span></div><div><b>${reg-inR.length}</b><span>未入場</span></div><div><b>${w.length}</b><span>当日受付</span></div><div><b>${yen(sales)}円</b><span>参加費の合計（見込み）</span></div></div>
+  <h2>時間帯別の入場（30分ごと）</h2>${bars}
+  <h2>入場した方（参加表明済）</h2>${rows.length?`<table class="stack"><thead><tr><th>入場時刻</th><th>名前</th><th>XのID</th><th></th></tr></thead><tbody>${rows.map(p=>`<tr><td class="r">${hm(p.inAt)}</td><td>${esc(p.name)}</td><td>${p.xid?'@'+esc(p.xid):''}</td><td><button data-undo="${esc(p.id)}">取消</button></td></tr>`).join('')}</tbody></table>`:'<p class="muted">まだいません</p>'}
+  <h2>当日受付</h2>${w.length?`<table class="stack"><thead><tr><th>受付時刻</th><th>名前</th><th>XのID</th><th></th></tr></thead><tbody>${w.slice().sort((a,b)=>a.at-b.at).map(x=>`<tr><td class="r">${hm(x.at)}</td><td>${x.name?esc(x.name):'当日 #'+esc(x.no)}</td><td>${x.xid?'@'+esc(x.xid):''}</td><td><button data-wdel="${esc(x.id)}">${delArm==='w'+x.id?'本当に削除':'削除'}</button></td></tr>`).join('')}</tbody></table>`:'<p class="muted">まだいません</p>'}
+  <h2>データの書き出し</h2><p class="muted">CSV形式でコピーできます（Excelやスプレッドシートに貼り付け可能）</p>
+  <div class="row"><button id="cp">CSVをコピー</button><button id="rs">${delArm==='reset'?'もう一度押すと全記録を消去':'入場記録をすべてリセット'}</button></div><textarea id="csv" rows="5" readonly style="margin-top:10px"></textarea>`;
+  const csv=['区分,名前,XのID,入場時刻'].concat(e.people.map(p=>['参加表明済',p.name,p.xid,p.inAt?hm(p.inAt):'未入場'].map(v=>'"'+String(v||'').replace(/"/g,'""')+'"').join(',')),
+    w.map(x=>['当日受付',x.name||'当日 #'+x.no,x.xid,hm(x.at)].map(v=>'"'+String(v||'').replace(/"/g,'""')+'"').join(','))).join('\n');
+  const ta=document.getElementById('csv');ta.value=csv;
+  document.getElementById('cp').onclick=x=>{navigator.clipboard.writeText(csv).then(()=>x.target.textContent='コピーしました',()=>{ta.select();x.target.textContent='下の欄を選択しました'})};
+  document.getElementById('rs').onclick=()=>{if(delArm!=='reset'){delArm='reset';render();return}delArm=null;e.people.forEach(p=>{p.inAt=null;p.no=null});e.walkins=[];e.seq=0;save();render()}}
+
+function list(el,e){
+  el.innerHTML=`<input id="lq" placeholder="名前・IDで絞り込み" aria-label="絞り込み"><p class="muted">${e.people.length}人登録。手動での入場処理や取消ができます。</p><div id="lt"></div>`;
+  const lq=document.getElementById('lq'),lt=document.getElementById('lt');
+  const upd=()=>{const k=norm(lq.value);const ps=e.people.filter(p=>!k||(norm(p.name)+norm(p.yomi)+norm(p.xid)).includes(k));
+    lt.innerHTML=ps.length?`<table class="stack"><thead><tr><th>名前</th><th>ふりがな</th><th>XのID</th><th>状態</th><th></th></tr></thead><tbody>${ps.map(p=>`<tr><td>${esc(p.name)}</td><td>${esc(p.yomi)}</td><td>${p.xid?'@'+esc(p.xid):''}</td><td>${p.inAt?'入場 '+hm(p.inAt):'未入場'}</td><td>${p.inAt?`<button data-undo="${esc(p.id)}">取消</button>`:`<button data-in="${esc(p.id)}">入場にする</button>`} <button data-pdel="${esc(p.id)}">${delArm==='p'+p.id?'本当に削除':'削除'}</button></td></tr>`).join('')}</tbody></table>`:'<p class="muted">該当なし</p>'};
+  lq.addEventListener('input',upd);upd()}
+
+function set(el,e){
+  el.innerHTML=`<fieldset><legend>イベント</legend><div class="row" style="margin:0"><select id="es" style="flex:1 1 220px">${S.events.map(x=>`<option value="${esc(x.id)}" ${x.id===e.id?'selected':''}>${esc(x.name)}</option>`).join('')}</select><button id="en">＋ 新しいイベント</button><button id="ed">${delArm==='ev'?'もう一度押すと削除':'このイベントを削除'}</button></div></fieldset>
+  <div class="grid2"><fieldset><label class="t" for="f_name">イベント名</label><input id="f_name" data-k="name"></fieldset><fieldset><label class="t" for="f_date">開催日</label><input id="f_date" type="date" data-k="date"></fieldset>
+  <fieldset><label class="t" for="f_fee">参加費（参加表明済）円</label><input id="f_fee" type="number" inputmode="numeric" data-k="fee"></fieldset><fieldset><label class="t" for="f_wf">参加費（当日受付）円</label><input id="f_wf" type="number" inputmode="numeric" data-k="walkinFee"></fieldset></div>
+  <fieldset><label class="sw"><input type="checkbox" data-k="showWalkin" id="f_sw">「当日受付」ボタンを表示する</label></fieldset>
+  <fieldset><label class="t" for="f_msg">入場完了メッセージ（参加表明済）</label><textarea id="f_msg" rows="4" data-k="msg"></textarea></fieldset>
+  <fieldset><label class="t" for="f_wm">受付完了メッセージ（当日受付）</label><textarea id="f_wm" rows="4" data-k="walkinMsg"></textarea>
+  <p class="muted">使える差し込み文字：{名前} {参加費} {ID} {入場番号}（入場番号は来場した順の通し番号。当日受付では {名前} {ID} は空になります）</p></fieldset>
+  <div class="grid2"><fieldset><label class="t" for="f_mc">候補を出し始める文字数</label><select id="f_mc" data-k="minChars"><option value="1">1文字から</option><option value="2">2文字から</option><option value="3">3文字から</option></select></fieldset>
+  <fieldset><label class="t" for="f_mx">候補の最大表示数</label><select id="f_mx" data-k="maxShow"><option>3</option><option>5</option><option>8</option></select></fieldset>
+  <fieldset><label class="t" for="f_rt">完了画面から自動で戻る</label><select id="f_rt" data-k="returnSec"><option value="5">5秒後</option><option value="8">8秒後</option><option value="15">15秒後</option><option value="0">戻らない</option></select></fieldset></div>
+  <fieldset><label class="sw"><input type="checkbox" data-k="maskId" id="f_mk">候補に出すXのIDを一部伏せる（@ta****）</label></fieldset>
+  <h2>スタッフ用</h2><div class="grid2"><fieldset><label class="t" for="f_pin">管理画面の暗証番号</label><input id="f_pin" inputmode="numeric" value="${esc(S.pin)}"></fieldset></div>
+  <div class="row"><button class="pri" id="fs">全画面で受付を始める</button></div>`;
+  el.querySelectorAll('[data-k]').forEach(i=>{const k=i.dataset.k;
+    if(i.type==='checkbox')i.checked=!!e[k];else i.value=e[k]??'';
+    i.addEventListener(i.tagName==='SELECT'||i.type==='checkbox'?'change':'input',()=>{
+      e[k]=i.type==='checkbox'?i.checked:(['fee','walkinFee','minChars','maxShow','returnSec'].includes(k)?Number(i.value):i.value);save();
+      if(k==='name'||k==='date')hd.innerHTML=esc(e.name)+'<small>'+esc(e.date||'')+'</small>'})});
+  document.getElementById('f_pin').oninput=x=>{if(x.target.value){S.pin=x.target.value;save()}};
+  document.getElementById('es').onchange=x=>{S.cur=x.target.value;save();render()};
+  document.getElementById('en').onclick=()=>{const n=newEvent('新しいイベント');S.events.push(n);S.cur=n.id;save();render()};
+  document.getElementById('ed').onclick=()=>{if(delArm!=='ev'){delArm='ev';render();return}delArm=null;
+    S.events=S.events.filter(x=>x.id!==e.id);if(!S.events.length)S.events.push(newEvent('新しいイベント'));S.cur=S.events[0].id;save();render()};
+  document.getElementById('fs').onclick=()=>{try{document.documentElement.requestFullscreen?.().catch(()=>{})}catch(_){}go('home')}}
+
+function parse(txt){const out=[];
+  const L=txt.split(/\r?\n/).map(s=>s.trim()).filter(Boolean),lone=/^@([A-Za-z0-9_]{1,15})$/;
+  if(L.some(s=>lone.test(s))){const seen=new Set();
+    for(let i=0;i<L.length;i++){const m=L[i].match(lone);if(!m)continue;const nx=L[i+1];
+      const name=nx&&!lone.test(nx)?nx:m[1];if(nx&&!lone.test(nx))i++;
+      const k=m[1].toLowerCase();if(seen.has(k))continue;seen.add(k);out.push({name,xid:m[1],yomi:'',fee:null})}
+    return out}
+  for(let line of L){line=line.trim();if(!line||/^(名前|name|twitter|参加者|ツイプラ)/i.test(line))continue;
+    let cols=line.split(/\t|,/).map(s=>s.trim().replace(/^"|"$/g,'')).filter(Boolean);
+    let xid='',name='',yomi='',fee=null;
+    const m=line.match(/@([A-Za-z0-9_]{1,15})/);
+    if(cols.length>1){const i=cols.findIndex(c=>/^@?[A-Za-z0-9_]{1,15}$/.test(c)&&c!==cols[0]);
+      if(i>0){xid=cols[i].replace(/^@/,'');cols.splice(i,1)}
+      name=cols[0];const rest=cols.slice(1);const f=rest.find(c=>/^\d+$/.test(c));if(f){fee=Number(f);rest.splice(rest.indexOf(f),1)}yomi=rest[0]||''}
+    else if(m){xid=m[1];name=line.replace(m[0],'').replace(/[()（）\s]+$/,'').trim()||m[1]}
+    else name=line;
+    if(name)out.push({name,xid,yomi,fee})}
+  return out}
+function imp(el,e){
+  const u=e.twiplaUrl||'';const ok=/^https:\/\/twipla\.jp\//.test(u);
+  el.innerHTML=`<fieldset><label class="t" for="tu">ツイプラの参加者ページのURL</label><input id="tu" inputmode="url" placeholder="https://twipla.jp/events/memberlist/000000" value="${esc(u)}"></fieldset>
+  <div class="row" style="margin-top:0">${ok?`<a class="pri" href="${esc(u)}" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;justify-content:center;min-height:56px;border-radius:14px;padding:8px 20px;text-decoration:none;flex:1 1 240px">① 参加者ページを開く</a>`:'<p class="muted">URLを入れると、ここに参加者ページを開くボタンが出ます</p>'}</div>
+  <p class="muted">② 開いたページで「すべて選択」→「コピー」<br>③ この画面に戻って下の欄に貼り付けると、自動で読み取ります（ページ全体を貼っても、@IDとその下の名前の組だけを拾います）</p>
+  <textarea id="tx" rows="8" placeholder="ここに貼り付け"></textarea>
+  <p class="muted">CSVやスプレッドシートからのコピー（名前, XのID, ふりがな, 参加費）にも対応しています。</p>
+  <div class="row"><button id="pv">読み取り結果を確認</button></div><div id="pr"></div>`;
+  document.getElementById('tu').onchange=x=>{e.twiplaUrl=x.target.value.trim();save();render()};
+  document.getElementById('tx').addEventListener('input',()=>document.getElementById('pv').click());
+  document.getElementById('pv').onclick=()=>{const rs=parse(document.getElementById('tx').value);const pr=document.getElementById('pr');
+    if(!rs.length){pr.innerHTML='<p class="muted">読み取れる行がありませんでした</p>';return}
+    pr.innerHTML=`<h2>${rs.length}人を読み取りました</h2><div class="scroll"><table><thead><tr><th>名前</th><th>XのID</th><th>ふりがな</th><th>参加費</th></tr></thead><tbody>${rs.slice(0,50).map(r=>`<tr><td>${esc(r.name)}</td><td>${r.xid?'@'+esc(r.xid):''}</td><td>${esc(r.yomi)}</td><td class="r">${r.fee!=null?yen(r.fee)+'円':''}</td></tr>`).join('')}</tbody></table></div>${rs.length>50?'<p class="muted">（先頭50人を表示）</p>':''}
+    <div class="row"><button class="pri" id="ad">追加する（同じIDは上書き）</button><button id="rp">${delArm==='rp'?'もう一度押すと置き換え':'今の名簿と置き換える'}</button></div>`;
+    const apply=replace=>{if(replace)e.people=[];
+      rs.forEach(r=>{const ex=r.xid&&e.people.find(p=>p.xid&&p.xid.toLowerCase()===r.xid.toLowerCase());
+        if(ex){Object.assign(ex,{name:r.name,yomi:r.yomi||ex.yomi,fee:r.fee??ex.fee});delete ex._k}else e.people.push({id:uid(),...r,inAt:null})});
+      save();delArm=null;tab='list';render()};
+    document.getElementById('ad').onclick=()=>apply(false);
+    document.getElementById('rp').onclick=x=>{if(delArm!=='rp'){delArm='rp';x.target.textContent='もう一度押すと置き換え';return}apply(true)}}}
+
+document.addEventListener('click',x=>{const b=x.target.closest('button');if(!b)return;const d=b.dataset,e=ev();
+  if(d.go)go(d.go);
+  else if(d.pick){sel=e.people.find(p=>p.id===d.pick);go('confirm')}
+  else if(d.tab){tab=d.tab;delArm=null;render()}
+  else if(d.undo){const p=e.people.find(p=>p.id===d.undo);if(p){p.inAt=null;p.no=null;save();render()}}
+  else if(d.in){const p=e.people.find(p=>p.id===d.in);if(p){p.inAt=Date.now();p.no=++e.seq;save();render()}}
+  else if(d.wdel){if(delArm!=='w'+d.wdel){delArm='w'+d.wdel;render();return}e.walkins=e.walkins.filter(w=>w.id!==d.wdel);delArm=null;save();render()}
+  else if(d.pdel){if(delArm!=='p'+d.pdel){delArm='p'+d.pdel;render();return}e.people=e.people.filter(p=>p.id!==d.pdel);delArm=null;save();render()}});
+modeBtn.onclick=()=>{delArm=null;go(view==='admin'||view==='pin'?'home':'pin')};
+render();
+}
+</script>
+</body>
+</html>
